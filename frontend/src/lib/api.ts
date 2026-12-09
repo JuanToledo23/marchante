@@ -1,0 +1,65 @@
+import type { PaymentEvent } from "./types";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError(0, "Sin conexión. Revisa tu internet e intenta de nuevo.");
+  }
+  if (!response.ok) {
+    let message = "Algo salió mal. Intenta de nuevo.";
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") message = body.detail;
+    } catch {
+      /* keep default */
+    }
+    throw new ApiError(response.status, message);
+  }
+  return (await response.json()) as T;
+}
+
+export interface PublicStall {
+  name: string;
+  qr_string: string;
+  account_holder_name: string | null;
+}
+
+export interface AdminStall {
+  public_id: string;
+  name: string;
+  account_holder_name: string | null;
+  qr_url: string;
+  caja_url: string;
+  created_at: string;
+}
+
+export interface CajaPayments {
+  name: string;
+  payments: PaymentEvent[];
+  last_payment_id: number;
+  server_now: string;
+}
+
+export const api = {
+  publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
+  cajaStall: (token: string) => request<{ name: string }>(`/api/caja/${encodeURIComponent(token)}`),
+  cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),
+  cajaEventsUrl: (token: string, after: number) =>
+    `/api/caja/${encodeURIComponent(token)}/events?after=${after}`,
+  listStalls: (adminToken: string) =>
+    request<AdminStall[]>("/api/admin/stalls", { headers: { "X-Admin-Token": adminToken } }),
+  createStall: (adminToken: string, name: string, accountHolderName: string) =>
+    request<AdminStall>("/api/admin/stalls", {
+      method: "POST",
+      headers: { "X-Admin-Token": adminToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ name, account_holder_name: accountHolderName || null }),
+    }),
+};

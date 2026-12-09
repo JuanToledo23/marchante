@@ -1,0 +1,118 @@
+"""Admin API: create and list stalls. Protected by the X-Admin-Token header."""
+
+import hmac
+import logging
+import re
+import secrets
+import unicodedata
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import pey_client
+from app.config import get_settings
+from app.db import session_dep
+from app.models import Stall, stall_numref_seq
+from app.serializers import iso
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/admin")
+
+NUM_REF_MAX = 9_999_999
+CONCEPT_MAX = 40
+
+
+def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+    expected = get_settings().admin_token
+    if not expected or not x_admin_token or not hmac.compare_digest(
+        x_admin_token.encode(), expected.encode()
+    ):
+        raise HTTPException(status_code=401, detail="Token de administrador inválido.")
+
+
+def concept_for(name: str) -> str:
+    """Stall name reduced to ASCII letters, digits and spaces, max 40 characters."""
+    ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    cleaned = re.sub(r"[^A-Za-z0-9 ]+", " ", ascii_name)
+    cleaned = re.sub(r" +", " ", cleaned).strip()
+    return (cleaned[:CONCEPT_MAX].strip()) or "Marchante"
+
+
+def num_ref_from_sequence(value: int) -> str:
+    """Map a sequence value to 1..9,999,999 (pey numRef is 1 to 7 digits)."""
+    return str((value - 1) % NUM_REF_MAX + 1)
+
+
+def stall_out(stall: Stall) -> dict[str, Any]:
+    base = get_settings().app_base_url.rstrip("/")
+    return {
+        "public_id": stall.public_id,
+        "name": stall.name,
+        "account_holder_name": stall.account_holder_name,
+        "qr_url": f"{base}/qr/{stall.public_id}",
+        "caja_url": f"{base}/caja/{stall.caja_token}",
+        "created_at": iso(stall.created_at),
+    }
+
+
+class NewStall(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    account_holder_name: str | None = Field(default=None, max_length=120)
+
+
+@router.get("/stalls", dependencies=[Depends(require_admin)])
+async def list_stalls(session: Annotated[AsyncSession, Depends(session_dep)]) -> list[dict[str, Any]]:
+    stalls = (await session.scalars(select(Stall).order_by(Stall.id.desc()))).all()
+    return [stall_out(s) for s in stalls]
+
+
+@router.post("/stalls", status_code=201, dependencies=[Depends(require_admin)])
+async def create_stall(
+    payload: NewStall, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Escribe el nombre del puesto.")
+    holder = (payload.account_holder_name or "").strip() or None
+
+    public_id = secrets.token_urlsafe(6)  # 8 URL-safe characters
+    caja_token = secrets.token_urlsafe(16)  # 128 random bits
+    num_ref = num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
+    await session.rollback()  # end the read transaction; nothing persisted yet
+
+    # 1. Create the QR first; persist nothing unless pey succeeds.
+    try:
+        qr = await pey_client.create_codi_qr(
+            concept=concept_for(name), num_ref=num_ref, metadata={"stall_id": public_id}
+        )
+    except pey_client.PeyError as exc:
+        log.warning("pey QR creation failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo crear el código QR con el banco. No se guardó nada; intenta de nuevo.",
+        ) from exc
+
+    # 2. Persist the stall.
+    stall = Stall(
+        public_id=public_id,
+        caja_token=caja_token,
+        name=name,
+        account_holder_name=holder,
+        pey_qr_id=qr.id,
+        qr_string=qr.qr_string,
+    )
+    try:
+        session.add(stall)
+        await session.commit()
+    except Exception as exc:
+        await session.rollback()
+        log.error("ORPHAN pey QR id=%s: stall insert failed (%s)", qr.id, type(exc).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail="El QR se creó pero no se pudo guardar el puesto. Intenta de nuevo.",
+        ) from exc
+    await session.refresh(stall)
+    return stall_out(stall)
