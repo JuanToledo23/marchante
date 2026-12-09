@@ -1,0 +1,39 @@
+"""Application settings, read from environment variables (and `.env` in dev)."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore"
+    )
+
+    database_url: str = "postgresql+asyncpg://marchante:marchante@localhost:5544/marchante"
+    pey_api_key: str = ""
+    pey_api_base: str = "https://api.pey.mx"
+    pey_webhook_secret: str = ""
+    admin_token: str = ""
+    payer_fingerprint_pepper: str = ""
+    app_base_url: str = "http://localhost:8080"
+    # Directory with the built frontend (Vite `dist`). Empty disables static serving.
+    frontend_dist: str = ""
+    # Seconds between SSE heartbeats. See DECISIONS.md (D-SSE-heartbeat).
+    sse_heartbeat_seconds: float = 5.0
+
+    @property
+    def async_database_url(self) -> str:
+        """Normalize the URL Fly sets (`postgres://`) to the asyncpg driver."""
+        url = self.database_url
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                url = "postgresql+asyncpg://" + url[len(prefix) :]
+                break
+        # asyncpg takes `ssl=` with the same values as libpq's `sslmode=`.
+        return url.replace("sslmode=", "ssl=")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
