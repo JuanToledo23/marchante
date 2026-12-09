@@ -1,0 +1,47 @@
+# Fly.io configuration for Marchante (stage 1).
+#
+# SINGLE MACHINE ONLY: live payment delivery to Caja pages uses an in-process
+# broadcaster (ADR-8). With two machines a webhook handled by one would not reach
+# Caja pages connected to the other. Do not `fly scale count` above 1.
+#
+# `app` and `primary_region` are filled in by `fly launch` (see DEPLOY.md).
+
+app = "marchante"
+primary_region = "dfw"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  release_command = "alembic upgrade head"
+  strategy = "immediate"
+
+[env]
+  PEY_API_BASE = "https://api.pey.mx"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Always running: a Caja page holds an open SSE connection and a webhook must be
+  # answered immediately; never stop or suspend the machine.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 500
+    hard_limit = 1000
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "15s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/health"
+    [http_service.checks.headers]
+      X-Forwarded-Proto = "https"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
