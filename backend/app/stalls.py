@@ -7,7 +7,7 @@ from datetime import UTC, datetime, time
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +22,8 @@ router = APIRouter(prefix="/api")
 
 MEXICO_CITY = ZoneInfo("America/Mexico_City")
 TODAY_LIST_MAX = 50
-REPLAY_MAX = 500
+# Replay is read from the database in pages of this size until nothing is left.
+REPLAY_PAGE = 500
 NOT_FOUND = "Puesto no encontrado"
 
 
@@ -66,8 +67,15 @@ async def caja_stall(
 async def caja_payments(
     caja_token: str, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    """Today's payments (Mexico City day), newest first, max 50."""
+    """Today's payments (Mexico City day), newest first, max 50.
+
+    `last_payment_id` is read BEFORE the list: a payment committed between the
+    two reads then has a greater id and reaches the page through the SSE replay
+    (`?after=last_payment_id`). Read in the other order, it could be counted in
+    `last_payment_id` without being in the list, and the page would never see it.
+    """
     stall = await _stall_by_token(session, caja_token)
+    last_id = await session.scalar(select(func.max(Payment.id)).where(Payment.stall_id == stall.id))
     rows = (
         await session.scalars(
             select(Payment)
@@ -76,7 +84,6 @@ async def caja_payments(
             .limit(TODAY_LIST_MAX)
         )
     ).all()
-    last_id = await session.scalar(select(func.max(Payment.id)).where(Payment.stall_id == stall.id))
     return {
         "name": stall.name,
         "payments": [payment_event(p) for p in rows],
@@ -104,10 +111,28 @@ def _parse_after(last_event_id: str | None, after: int | None) -> int | None:
     return after
 
 
+async def _replay_pages(stall_id: int, after: int) -> AsyncIterator[list[Payment]]:
+    """Every payment of the stall with id > after, in id order, page by page."""
+    while True:
+        async with get_sessionmaker()() as session:
+            page = (
+                await session.scalars(
+                    select(Payment)
+                    .where(Payment.stall_id == stall_id, Payment.id > after)
+                    .order_by(Payment.id)
+                    .limit(REPLAY_PAGE)
+                )
+            ).all()
+        if page:
+            yield list(page)
+            after = page[-1].id
+        if len(page) < REPLAY_PAGE:
+            return
+
+
 @router.get("/caja/{caja_token}/events")
 async def caja_events(
     caja_token: str,
-    request: Request,
     after: int | None = None,
     last_event_id: Annotated[str | None, Header()] = None,
 ) -> StreamingResponse:
@@ -117,28 +142,20 @@ async def caja_events(
     start_after = _parse_after(last_event_id, after)
     heartbeat_seconds = get_settings().sse_heartbeat_seconds
 
-    # Subscribe before reading the replay so nothing committed in between is lost;
-    # ids already sent are skipped.
-    queue = broadcaster.subscribe(stall_id)
-
     async def stream() -> AsyncIterator[str]:
+        # Subscribe inside the generator, so the `finally` that unsubscribes is
+        # guaranteed to run; and before reading the replay, so a payment committed
+        # in between is not lost. Payments already sent by the replay are skipped
+        # when they also come through the live queue.
+        queue = broadcaster.subscribe(stall_id)
         try:
             yield "retry: 3000\n\n"
-            last_sent = 0
+            replayed: set[int] = set()
             if start_after is not None:
-                last_sent = start_after
-                async with get_sessionmaker()() as session:
-                    missed = (
-                        await session.scalars(
-                            select(Payment)
-                            .where(Payment.stall_id == stall_id, Payment.id > start_after)
-                            .order_by(Payment.id)
-                            .limit(REPLAY_MAX)
-                        )
-                    ).all()
-                for payment in missed:
-                    yield _sse_payment(payment_event(payment))
-                    last_sent = payment.id
+                async for page in _replay_pages(stall_id, start_after):
+                    for payment in page:
+                        yield _sse_payment(payment_event(payment))
+                        replayed.add(payment.id)
             yield _sse_heartbeat()  # immediate liveness signal after (re)connect
             while True:
                 try:
@@ -146,10 +163,11 @@ async def caja_events(
                 except TimeoutError:
                     yield _sse_heartbeat()
                     continue
-                if payment["id"] <= last_sent:
+                # Skip by id, not by "id <= highest sent": two webhooks for one stall
+                # can commit out of id order, and the lower id must still be sent.
+                if payment["id"] in replayed:
                     continue
                 yield _sse_payment(payment)
-                last_sent = payment["id"]
         finally:
             broadcaster.unsubscribe(stall_id, queue)
 
@@ -158,5 +176,3 @@ async def caja_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
