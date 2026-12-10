@@ -11,6 +11,7 @@ import {
   type ConnectionState,
 } from "../lib/connection";
 import { formatMoney, formatTime } from "../lib/format";
+import { isCounted, pilonFromEvent } from "../lib/pilon";
 import { browserSpeaker, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
 import type { PaymentEvent } from "../lib/types";
 import NotFound from "./NotFound";
@@ -21,6 +22,8 @@ const RECONNECT_DELAY_MS = 3000;
 interface ListedPayment extends PaymentEvent {
   /** Arrived more than 120 s late: listed with "Llegó sin conexión", never spoken. */
   offline: boolean;
+  /** Arrived while this page was open and was spoken (not from the initial list). */
+  live: boolean;
 }
 
 type StallLoad = { state: "loading" } | { state: "ready"; name: string } | { state: "error"; message: string } | { state: "notFound" };
@@ -83,10 +86,10 @@ export default function CajaPage() {
       if (lastIdRef.current === null || event.id > lastIdRef.current) lastIdRef.current = event.id;
       const offline = classifyPayment(event) === "silent";
       if (offline) queue.markSeen(event.id);
-      else queue.enqueuePayment(event.id, event.amount_centavos, event.bank_name);
+      else queue.enqueuePayment(event.id, event.amount_centavos, event.bank_name, pilonFromEvent(event));
       setPayments((current) => {
         if (current.some((p) => p.id === event.id)) return current;
-        return [{ ...event, offline }, ...current].sort((a, b) => b.id - a.id).slice(0, LIST_MAX);
+        return [{ ...event, offline, live: !offline }, ...current].sort((a, b) => b.id - a.id).slice(0, LIST_MAX);
       });
     },
     [queue],
@@ -98,7 +101,7 @@ export default function CajaPage() {
       try {
         const today = await api.cajaPayments(token);
         today.payments.forEach((p) => queue.markSeen(p.id));
-        setPayments(today.payments.map((p) => ({ ...p, offline: false })));
+        setPayments(today.payments.map((p) => ({ ...p, offline: false, live: false })));
         lastIdRef.current = today.last_payment_id;
       } catch {
         dispatch({ type: "error", now: Date.now() });
@@ -212,7 +215,9 @@ export default function CajaPage() {
     );
   }
 
-  const last = payments[0];
+  // The card follows payments as they happen: a late one (paid long ago, e.g.
+  // recovered) goes to the list only, unless nothing else is there.
+  const last = payments.find((p) => !p.offline) ?? payments[0];
   const offline = conn.status === "disconnected";
   return (
     <main className="screen caja">
@@ -237,8 +242,20 @@ export default function CajaPage() {
           <>
             <p className="eyebrow">Último pago</p>
             <p className="last-amount">{formatMoney(last.amount_centavos)}</p>
-            <p className="last-meta">{[last.bank_name, formatTime(last.received_at)].filter(Boolean).join(" · ")}</p>
+            <p className="last-meta">{[last.bank_name, formatTime(paidTime(last))].filter(Boolean).join(" · ")}</p>
+            <PilonProgress payment={last} />
             {last.offline && <p className="offline-tag">Llegó sin conexión</p>}
+            {/* The banner only for a reward that just happened, never after a reload. */}
+            {last.pilon_reward && last.live && (
+              <p className="reward-banner">
+                <GiftIcon /> ¡Le toca su pilón!
+              </p>
+            )}
+            {last.pilon_reward && last.offline && (
+              <p className="late-reward">
+                <GiftIcon /> Le tocaba pilón
+              </p>
+            )}
           </>
         ) : (
           <p className="waiting">Esperando pagos…</p>
@@ -248,7 +265,7 @@ export default function CajaPage() {
       <button
         className="primary"
         disabled={!last}
-        onClick={() => last && queue.repeat(last.id, last.amount_centavos, last.bank_name)}
+        onClick={() => last && queue.repeat(last.id, last.amount_centavos, last.bank_name, pilonFromEvent(last))}
       >
         Repetir último
       </button>
@@ -260,7 +277,7 @@ export default function CajaPage() {
             {payments.map((p) => (
               <li key={p.id} data-payment-id={p.id}>
                 <span className="amount">{formatMoney(p.amount_centavos)}</span>
-                <span className="time">{formatTime(p.received_at)}</span>
+                <span className="time">{formatTime(paidTime(p))}</span>
                 {(p.bank_name || p.offline) && (
                   <span className="meta">
                     {p.bank_name}
@@ -268,6 +285,7 @@ export default function CajaPage() {
                     {p.offline && <em className="offline-tag">Llegó sin conexión</em>}
                   </span>
                 )}
+                <PilonListMark payment={p} />
               </li>
             ))}
           </ul>
@@ -276,5 +294,71 @@ export default function CajaPage() {
 
       <p className="fixed-note">Mantén esta pantalla encendida y el celular conectado a la corriente.</p>
     </main>
+  );
+}
+
+/**
+ * The time shown: the same reference the age rule uses, chosen by the server
+ * (our receipt time for a webhook payment, pey's payment time for a recovered one).
+ */
+function paidTime(payment: PaymentEvent): string | null {
+  return payment.age_reference_at ?? payment.received_at;
+}
+
+/** Markers above 10 would not fit a phone: the text alone is shown then. */
+const MAX_MARKERS = 10;
+
+function PilonProgress({ payment }: { payment: PaymentEvent }) {
+  const pilon = pilonFromEvent(payment);
+  if (!isCounted(pilon)) return null;
+  const { every } = pilon;
+  // After the owner lowers N, a reward can sit at a position above N.
+  const position = Math.min(pilon.position, every);
+  return (
+    <div className="pilon-progress">
+      {every <= MAX_MARKERS && (
+        <span className="pilon-markers" aria-hidden="true">
+          {Array.from({ length: every }, (_, i) => (
+            <span key={i} className={i < position ? "marker filled" : "marker"} />
+          ))}
+        </span>
+      )}
+      <span className="pilon-count">
+        {position} de {every}
+      </span>
+    </div>
+  );
+}
+
+function PilonListMark({ payment }: { payment: ListedPayment }) {
+  const pilon = pilonFromEvent(payment);
+  if (!isCounted(pilon)) return null;
+  if (pilon.reward) {
+    return (
+      <span className="pilon-mark reward">
+        <GiftIcon /> {payment.offline ? "Le tocaba pilón" : "Pilón"}
+      </span>
+    );
+  }
+  return (
+    <span className="pilon-mark">
+      <span aria-hidden="true">
+        {pilon.position}/{pilon.every}
+      </span>
+      <span className="visually-hidden">
+        {pilon.position} de {pilon.every}
+      </span>
+    </span>
+  );
+}
+
+function GiftIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        d="M20 7h-2.2A3 3 0 0 0 12 3.8 3 3 0 0 0 6.2 7H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h.5v8a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-8h.5a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1Zm-5-2a1 1 0 1 1 0 2h-2V6a1 1 0 0 1 1-1Zm-6 0a1 1 0 0 1 1 1v1H9a1 1 0 0 1 0-2ZM5 9h6v1H5Zm1.5 3H11v7H6.5Zm11 7H13v-7h4.5ZM19 10h-6V9h6Z"
+      />
+    </svg>
   );
 }

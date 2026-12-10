@@ -77,13 +77,15 @@ test("a signed webhook is shown within 2 s and spoken; 'Repetir último' repeats
   expect(Date.now() - sentAt).toBeLessThan(2000);
   await expect(page.locator(".last-meta")).toContainText("BBVA");
 
-  const announcement = "Recibiste ciento ochenta y siete pesos con cincuenta centavos, de BBVA";
+  // Stage 2: the default pilón rule (every 5 purchases, progress spoken) adds a sentence.
+  const announcement = "Recibiste ciento ochenta y siete pesos con cincuenta centavos, de BBVA. Lleva una de cinco.";
+  const second = "Recibiste veintiún pesos. Lleva dos de cinco.";
   await expect.poll(() => spoken(page)).toEqual(["Sonido activado", announcement]);
 
   // Second payment, unknown bank: spoken without the bank, after the first.
   await postWebhook(request, signedWebhook(stall, { amountPesos: 21, bankCode: 40999 }));
   await expect(page.locator(".last-amount")).toHaveText("$21.00", { timeout: 2000 });
-  await expect.poll(() => spoken(page)).toEqual(["Sonido activado", announcement, "Recibiste veintiún pesos"]);
+  await expect.poll(() => spoken(page)).toEqual(["Sonido activado", announcement, second]);
   await expect(page.locator(".payments li")).toHaveCount(2);
   await expectMobileAcceptance(page);
   await shoot(page, "caja-active-payments");
@@ -91,7 +93,7 @@ test("a signed webhook is shown within 2 s and spoken; 'Repetir último' repeats
   await page.getByRole("button", { name: "Repetir último" }).click();
   await expect
     .poll(() => spoken(page))
-    .toEqual(["Sonido activado", announcement, "Recibiste veintiún pesos", "Recibiste veintiún pesos"]);
+    .toEqual(["Sonido activado", announcement, second, second]);
 });
 
 test("a duplicate webhook is listed and announced once", async ({ page, request }) => {
@@ -108,7 +110,7 @@ test("a duplicate webhook is listed and announced once", async ({ page, request 
 
   await expect(page.locator(".last-amount")).toHaveText("$0.01");
   await page.waitForTimeout(1500);
-  expect(await spoken(page)).toEqual(["Sonido activado", "Recibiste un centavo, de Banorte"]);
+  expect(await spoken(page)).toEqual(["Sonido activado", "Recibiste un centavo, de Banorte. Lleva una de cinco."]);
   await expect(page.locator(".payments li")).toHaveCount(1);
 });
 
@@ -141,7 +143,12 @@ test("connection loss and recovery: missed payments by the 120-second rule", asy
   // Recovered once, then only the fresh payment is spoken.
   await expect
     .poll(() => spoken(page))
-    .toEqual(["Sonido activado", "Sin conexión", "Conexión recuperada", "Recibiste doce pesos, de Santander"]);
+    .toEqual([
+      "Sonido activado",
+      "Sin conexión",
+      "Conexión recuperada",
+      "Recibiste doce pesos, de Santander. Lleva una de cinco.",
+    ]);
   const old = page.locator(`.payments li[data-payment-id="${oldId}"]`);
   await expect(old).toContainText("$45.50");
   await expect(old).toContainText("Llegó sin conexión");
@@ -150,4 +157,22 @@ test("connection loss and recovery: missed payments by the 120-second rule", asy
   expect((await spoken(page)).join(" | ")).not.toContain("cuarenta y cinco");
   await expectMobileAcceptance(page);
   await shoot(page, "caja-recovered");
+});
+
+test("a webhook payment is spoken even when pey's clock is ten minutes off", async ({ page, request }) => {
+  // The voice must not depend on a third party's clock: a webhook payment is
+  // measured from when our server received it, not from pey's datePaid.
+  const stall = await createStall(request, "Cremería La Vaquita");
+  await openActiveCaja(page, stall.cajaPath);
+  await postWebhook(request, signedWebhook(stall, { amountPesos: 5, paidSecondsAgo: 600 }));
+  await postWebhook(request, signedWebhook(stall, { amountPesos: 6, paidSecondsAgo: -600 }));
+  await expect
+    .poll(() => spoken(page))
+    .toEqual([
+      "Sonido activado",
+      "Recibiste cinco pesos, de BBVA. Lleva una de cinco.",
+      "Recibiste seis pesos, de BBVA. Lleva dos de cinco.",
+    ]);
+  await expect(page.locator(".payments li")).toHaveCount(2);
+  await expect(page.locator(".payments li", { hasText: "Llegó sin conexión" })).toHaveCount(0);
 });

@@ -22,7 +22,7 @@ test(`dev server on port ${VITE_PORT}: admin links, API proxy and SSE work`, asy
   await expect(page.locator(".last-amount")).toHaveText("$3.50", { timeout: 2000 });
   await expect
     .poll(() => spoken(page))
-    .toEqual(["Sonido activado", "Recibiste tres pesos con cincuenta centavos, de BBVA"]);
+    .toEqual(["Sonido activado", "Recibiste tres pesos con cincuenta centavos, de BBVA. Lleva una de cinco."]);
 
   // Same-origin requests only: nothing in the page talks to the backend port directly.
   const origins = new Set<string>();
