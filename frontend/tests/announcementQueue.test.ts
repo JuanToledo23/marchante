@@ -104,3 +104,73 @@ describe("AnnouncementQueue", () => {
     expect(log).toEqual(["Recibiste dos pesos"]);
   });
 });
+
+describe("AnnouncementQueue with the pilón (SPEC 02)", () => {
+  function kindRecorder() {
+    const log: string[] = [];
+    const speaker: Speaker = {
+      async chime(kind) {
+        log.push(`chime:${kind}`);
+      },
+      async speak(text) {
+        log.push(text);
+      },
+    };
+    return { speaker, log };
+  }
+  const at = (position: number, every = 5, sayProgress = true) => ({
+    position,
+    every,
+    reward: position >= every,
+    sayProgress,
+  });
+
+  it("speaks the progress, then the reward with its own chime, in order", async () => {
+    const { speaker, log } = kindRecorder();
+    const q = new AnnouncementQueue(speaker);
+    q.enqueuePayment(1, 100, "BBVA", at(4));
+    q.enqueuePayment(2, 100, null, at(5));
+    q.enqueuePayment(3, 100, null, at(1));
+    await q.whenIdle();
+    expect(log).toEqual([
+      "chime:payment",
+      "Recibiste un peso, de BBVA. Lleva cuatro de cinco.",
+      "chime:reward",
+      "Recibiste un peso. Le toca su pilón.",
+      "chime:payment",
+      "Recibiste un peso. Lleva una de cinco.",
+    ]);
+  });
+
+  it("'Repetir último' repeats the full text, pilón sentence and chime included", async () => {
+    const { speaker, log } = kindRecorder();
+    const q = new AnnouncementQueue(speaker);
+    q.enqueuePayment(9, 5000, "Banorte", at(5));
+    await q.whenIdle();
+    q.repeat(9, 5000, "Banorte", at(5));
+    await q.whenIdle();
+    expect(log).toEqual([
+      "chime:reward",
+      "Recibiste cincuenta pesos, de Banorte. Le toca su pilón.",
+      "chime:reward",
+      "Recibiste cincuenta pesos, de Banorte. Le toca su pilón.",
+    ]);
+  });
+
+  it("keeps at-most-once for rewards too", async () => {
+    const { speaker, log } = kindRecorder();
+    const q = new AnnouncementQueue(speaker);
+    expect(q.enqueuePayment(4, 100, null, at(5))).toBe(true);
+    expect(q.enqueuePayment(4, 100, null, at(5))).toBe(false);
+    await q.whenIdle();
+    expect(log.filter((l) => l.startsWith("chime"))).toEqual(["chime:reward"]);
+  });
+
+  it("status messages have no chime", async () => {
+    const { speaker, log } = kindRecorder();
+    const q = new AnnouncementQueue(speaker);
+    q.enqueueMessage("Sin conexión");
+    await q.whenIdle();
+    expect(log).toEqual(["Sin conexión"]);
+  });
+});

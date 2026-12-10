@@ -1,21 +1,27 @@
-import { amountToSpanish } from "./amountToSpanish";
+import { chimeFor, paymentText, type ChimeKind, type PilonInfo } from "./pilon";
+
+export { paymentText };
 
 export interface Announcement {
   /** Payment id for payment announcements; undefined for status messages. */
   paymentId?: number;
   text: string;
-  /** Play the chime first (payments only). */
-  chime: boolean;
+  /** Chime played first (payments only): a longer one for a pilón. */
+  chime: ChimeKind | null;
 }
 
 export interface Speaker {
-  chime(): Promise<void>;
+  chime(kind: ChimeKind): Promise<void>;
   speak(text: string): Promise<void>;
 }
 
-export function paymentText(amountCentavos: number, bankName: string | null): string {
-  const base = `Recibiste ${amountToSpanish(amountCentavos)}`;
-  return bankName ? `${base}, de ${bankName}` : base;
+function paymentAnnouncement(
+  paymentId: number,
+  amountCentavos: number,
+  bankName: string | null,
+  pilon?: PilonInfo,
+): Announcement {
+  return { paymentId, text: paymentText(amountCentavos, bankName, pilon), chime: chimeFor(pilon) };
 }
 
 /**
@@ -41,22 +47,22 @@ export class AnnouncementQueue {
   }
 
   /** Queue a payment announcement. Returns false if this id was already announced/seen. */
-  enqueuePayment(paymentId: number, amountCentavos: number, bankName: string | null): boolean {
+  enqueuePayment(paymentId: number, amountCentavos: number, bankName: string | null, pilon?: PilonInfo): boolean {
     if (this.seen.has(paymentId)) return false;
     this.seen.add(paymentId);
-    this.push({ paymentId, text: paymentText(amountCentavos, bankName), chime: true });
+    this.push(paymentAnnouncement(paymentId, amountCentavos, bankName, pilon));
     return true;
   }
 
-  /** Re-queue a payment's announcement on request, bypassing the at-most-once rule. */
-  repeat(paymentId: number, amountCentavos: number, bankName: string | null): void {
+  /** Re-queue a payment's full announcement on request, bypassing the at-most-once rule. */
+  repeat(paymentId: number, amountCentavos: number, bankName: string | null, pilon?: PilonInfo): void {
     this.seen.add(paymentId);
-    this.push({ paymentId, text: paymentText(amountCentavos, bankName), chime: true });
+    this.push(paymentAnnouncement(paymentId, amountCentavos, bankName, pilon));
   }
 
   /** Status messages ("Sin conexión", "Conexión recuperada"), queued in order with payments. */
   enqueueMessage(text: string): void {
-    this.push({ text, chime: false });
+    this.push({ text, chime: null });
   }
 
   get pending(): number {
@@ -81,7 +87,7 @@ export class AnnouncementQueue {
       while (this.items.length > 0) {
         const item = this.items.shift()!;
         try {
-          if (item.chime) await this.speaker.chime();
+          if (item.chime) await this.speaker.chime(item.chime);
           await this.speaker.speak(item.text);
         } catch {
           // A failed utterance must not block the ones behind it.
