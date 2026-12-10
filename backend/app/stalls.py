@@ -3,7 +3,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
@@ -67,7 +67,7 @@ async def caja_stall(
 async def caja_payments(
     caja_token: str, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    """Today's payments (Mexico City day), newest first, max 50.
+    """Payments paid today (Mexico City day), newest first, max 50.
 
     `last_payment_id` is read BEFORE the list: a payment committed between the
     two reads then has a greater id and reaches the page through the SSE replay
@@ -79,14 +79,20 @@ async def caja_payments(
     rows = (
         await session.scalars(
             select(Payment)
-            .where(Payment.stall_id == stall.id, Payment.received_at >= start_of_today_utc())
+            # Paid today: a payment recovered after midnight but paid yesterday is
+            # not one of today's (SPEC 02 section 5.4 measures from paid_at too).
+            .where(
+                Payment.stall_id == stall.id,
+                Payment.received_at >= start_of_today_utc() - timedelta(days=1),
+                func.coalesce(Payment.paid_at, Payment.received_at) >= start_of_today_utc(),
+            )
             .order_by(Payment.received_at.desc(), Payment.id.desc())
             .limit(TODAY_LIST_MAX)
         )
     ).all()
     return {
         "name": stall.name,
-        "payments": [payment_event(p) for p in rows],
+        "payments": [payment_event(p, say_progress=stall.pilon_say_progress) for p in rows],
         "last_payment_id": last_id or 0,
         "server_now": iso(datetime.now(UTC)),
     }
@@ -111,10 +117,14 @@ def _parse_after(last_event_id: str | None, after: int | None) -> int | None:
     return after
 
 
-async def _replay_pages(stall_id: int, after: int) -> AsyncIterator[list[Payment]]:
-    """Every payment of the stall with id > after, in id order, page by page."""
+async def _replay_pages(stall_id: int, after: int) -> AsyncIterator[list[dict[str, Any]]]:
+    """Every payment of the stall with id > after, in id order, page by page, as events.
+
+    `say_progress` is the stall's setting when each page is read.
+    """
     while True:
         async with get_sessionmaker()() as session:
+            say_progress = await session.scalar(select(Stall.pilon_say_progress).where(Stall.id == stall_id))
             page = (
                 await session.scalars(
                     select(Payment)
@@ -124,7 +134,7 @@ async def _replay_pages(stall_id: int, after: int) -> AsyncIterator[list[Payment
                 )
             ).all()
         if page:
-            yield list(page)
+            yield [payment_event(p, say_progress=bool(say_progress)) for p in page]
             after = page[-1].id
         if len(page) < REPLAY_PAGE:
             return
@@ -154,8 +164,8 @@ async def caja_events(
             if start_after is not None:
                 async for page in _replay_pages(stall_id, start_after):
                     for payment in page:
-                        yield _sse_payment(payment_event(payment))
-                        replayed.add(payment.id)
+                        yield _sse_payment(payment)
+                        replayed.add(payment["id"])
             yield _sse_heartbeat()  # immediate liveness signal after (re)connect
             while True:
                 try:

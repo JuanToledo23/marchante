@@ -289,3 +289,18 @@ async def test_sse_delivers_live_payments_committed_out_of_id_order(live_server)
 
 async def test_health(client):
     assert (await client.get("/api/health")).json() == {"ok": True}
+
+
+async def test_today_list_selects_by_paid_at(client):
+    """A payment recovered after midnight but paid yesterday is not one of today's."""
+    stall_id = await make_stall()
+    today = start_of_today_utc()
+    recovered_today_paid_yesterday = await insert_payment(stall_id, 300, today + timedelta(minutes=3))
+    paid_today = await insert_payment(stall_id, 400, today + timedelta(minutes=5))
+    async with get_engine().begin() as conn:
+        await conn.execute(
+            text("UPDATE payments SET paid_at = :p WHERE id = :i"),
+            {"p": today - timedelta(minutes=2), "i": recovered_today_paid_yesterday},
+        )
+    data = (await client.get(f"/api/caja/{TOKEN}/payments")).json()
+    assert [p["id"] for p in data["payments"]] == [paid_today]

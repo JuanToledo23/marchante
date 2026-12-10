@@ -34,6 +34,17 @@ def payer_fingerprint(digits: str, pepper: str) -> str:
     return hmac.new(pepper.encode(), digits.encode(), hashlib.sha256).hexdigest()
 
 
+def scrub_clabe(text: str | None, clabe: str) -> str | None:
+    """Replace every occurrence of the payer CLABE digits in `text` with "[redacted]".
+
+    Used on the tracking key before it is stored (SPEC 02 section 5.8): whether a
+    real tracking key embeds the payer CLABE is unverified, so it is never trusted.
+    """
+    if text is None or not clabe:
+        return text
+    return text.replace(clabe, REDACTED)
+
+
 def redact(value: Any, clabe: str = "") -> Any:
     """Deep copy of a JSON value with every CLABE occurrence replaced by "[redacted]".
 

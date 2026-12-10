@@ -1,9 +1,14 @@
 """Defensive extraction of payment fields from a pey webhook body.
 
-The real payload shape has not been observed yet (SPEC section 6), so every value
-is looked up by its documented name first, then by known alternatives, searching
-the top level, then nested objects (`data`, `metadata`, `externalMetadata`, ...)
-breadth-first. The first match wins.
+The real shape was confirmed with three real payments on 2026-12-10 (SPEC 02
+section 4): a flat body with `amount` (pesos, float), `datePaid` (Unix seconds),
+`codiQrId`, `transactionId`, and `metadata` holding `clabe`, `bankCode` (5-digit
+integer), `accountType`, `trackingKey` and `externalMetadata`. The same parser
+reads the items of `GET /transaction/codi/qr/{id}` (payment recovery), which
+carry the same fields. Every value is still looked up by its documented name
+first, then by known alternatives, searching the top level, then nested objects
+breadth-first, so a future change of shape parks a payment for review instead
+of losing it. The first match wins.
 """
 
 from collections import deque
@@ -27,6 +32,8 @@ EVENT_TYPE_KEYS = ("type", "event_type", "eventType")
 # above is not a real stall payment, and it would also overflow the BIGINT column,
 # which would fail every retry with HTTP 500 instead of parking it for review.
 MAX_AMOUNT_CENTAVOS = 99_999_999_999
+# Generous bound while parsing; the stored value is cut to 128 after scrubbing.
+TRACKING_KEY_PARSE_MAX = 4096
 
 
 def _dicts_breadth_first(root: Any) -> list[dict[str, Any]]:
@@ -116,7 +123,9 @@ def parse_payment(body: Any) -> ParsedPayment:
         amount_centavos=amount_to_centavos(find_value(body, AMOUNT_KEYS)),
         paid_at=parse_paid_at(find_value(body, PAID_AT_KEYS)),
         bank_code_raw=find_value(body, BANK_CODE_KEYS),
-        tracking_key=_as_text(find_value(body, TRACKING_KEY_KEYS), 128),
+        # Not truncated here: the payer CLABE is scrubbed from it first (a CLABE cut by
+        # truncation would leave a fragment behind), then it is cut to the column size.
+        tracking_key=_as_text(find_value(body, TRACKING_KEY_KEYS), TRACKING_KEY_PARSE_MAX),
         clabe_raw=find_value(body, CLABE_KEYS),
         stall_public_id=_as_text(find_value(body, STALL_ID_KEYS), 32),
     )

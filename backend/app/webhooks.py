@@ -15,14 +15,13 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from standardwebhooks import Webhook, WebhookVerificationError
 
-from app.banks import bank_name_for, normalize_bank_code
 from app.broadcaster import broadcaster
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.models import Payment, Stall, WebhookEvent, WebhookRejection
+from app.intake import payment_facts, record_payment
+from app.models import Stall, WebhookEvent, WebhookRejection
 from app.payload import parse_payment
-from app.privacy import clabe_digits, payer_fingerprint, redact
-from app.serializers import payment_event
+from app.privacy import clabe_digits, redact
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -100,8 +99,7 @@ async def _process(
         body = None
 
     parsed = parse_payment(body) if body is not None else None
-    clabe = clabe_digits(parsed.clabe_raw) if parsed else ""
-    payload_redacted = redact(body, clabe) if body is not None else None
+    payload_redacted = redact(body, clabe_digits(parsed.clabe_raw) if parsed else "") if body is not None else None
     event_type = parsed.event_type if parsed else None
 
     published: dict[str, Any] | None = None
@@ -141,9 +139,11 @@ async def _process(
         if event_type != QR_PAYMENT_EVENT:
             return await set_status("ignored_type")
 
-        # 4. Required values.
+        # 4. Required values. The CLABE is used in memory only (fingerprint, bank
+        # code fallback, tracking key scrub) and is not kept past this call.
         assert parsed is not None
-        if parsed.amount_centavos is None or not clabe:
+        facts = payment_facts(parsed, get_settings().payer_fingerprint_pepper)
+        if facts is None:
             return await set_status("needs_review")
 
         # 5. Match the stall.
@@ -155,34 +155,15 @@ async def _process(
         if stall is None:
             return await set_status("unmatched")
 
-        # In memory only: fingerprint and bank code from the CLABE.
-        fingerprint = payer_fingerprint(clabe, get_settings().payer_fingerprint_pepper)
-        bank_code = normalize_bank_code(parsed.bank_code_raw) or (clabe[:3] if len(clabe) >= 3 else None)
-        del clabe
-
-        # 6. Idempotency on the pey transaction id.
-        payment = await session.scalar(
-            pg_insert(Payment)
-            .values(
-                stall_id=stall.id,
-                webhook_event_id=event_id,
-                pey_transaction_id=parsed.transaction_id,
-                tracking_key=parsed.tracking_key,
-                amount_centavos=parsed.amount_centavos,
-                bank_code=bank_code,
-                bank_name=bank_name_for(bank_code),
-                payer_fingerprint=fingerprint,
-                paid_at=parsed.paid_at,
-                received_at=received_at,
-            )
-            .on_conflict_do_nothing(index_elements=[Payment.pey_transaction_id])
-            .returning(Payment)
+        # 6. Insert and count, idempotent on the pey transaction id (same path as
+        # payment recovery).
+        published = await record_payment(
+            session, stall, facts, source="webhook", received_at=received_at, webhook_event_id=event_id
         )
-        if payment is None:
+        if published is None:
             return await set_status("duplicate")
-        published = payment_event(payment)
         stall_id = stall.id
-        log.info("pey webhook %s: processed (payment %s, stall %s)", webhook_id, payment.id, stall.id)
+        log.info("pey webhook %s: processed (payment %s, stall %s)", webhook_id, published["id"], stall.id)
 
     # 7. Committed: now tell the live listeners.
     assert published is not None and stall_id is not None

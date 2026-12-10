@@ -6,7 +6,7 @@ import time
 import pytest
 from sqlalchemy import text
 
-from app import webhooks
+from app import intake
 from app.broadcaster import broadcaster
 from app.db import get_engine
 from tests.helpers import (
@@ -62,7 +62,18 @@ async def test_valid_signature_creates_payment_and_publishes(client, stall_id, l
     assert elapsed < 1.0, f"receipt to emission took {elapsed:.3f}s"
     assert event["amount_centavos"] == 18750
     assert event["bank_name"] == "BBVA"
-    assert set(event) == {"id", "amount_centavos", "bank_name", "paid_at", "received_at"}
+    assert set(event) == {
+        "id",
+        "amount_centavos",
+        "bank_name",
+        "paid_at",
+        "received_at",
+        "age_reference_at",
+        "pilon_position",
+        "pilon_every",
+        "pilon_reward",
+        "say_progress",
+    }
     assert await count("payments") == 1
     assert await event_status("msg_valid") == "processed"
     assert listener.empty()
@@ -165,7 +176,7 @@ async def test_concurrent_same_transaction_different_webhook_ids(client, stall_i
 
 async def test_failure_returns_500_and_retry_succeeds(client, stall_id, listener, monkeypatch):
     calls = {"n": 0}
-    real = webhooks.payer_fingerprint
+    real = intake.payer_fingerprint
 
     def flaky(*args):
         calls["n"] += 1
@@ -173,7 +184,7 @@ async def test_failure_returns_500_and_retry_succeeds(client, stall_id, listener
             raise RuntimeError("boom")
         return real(*args)
 
-    monkeypatch.setattr(webhooks, "payer_fingerprint", flaky)
+    monkeypatch.setattr(intake, "payer_fingerprint", flaky)
     body = qr_payment_body()
     first = await post(client, body, "msg_retry")
     assert first.status_code == 500
@@ -246,6 +257,35 @@ async def test_amount_as_string_is_accepted(client, stall_id, listener):
     assert event["amount_centavos"] == 1
 
 
+@pytest.mark.parametrize("skew_minutes", [-10, 10])
+async def test_webhook_age_reference_is_our_clock_not_peys(client, stall_id, listener, skew_minutes):
+    """A webhook payment whose datePaid is ten minutes behind or ahead of our clock
+    is still measured from received_at, so the Caja speaks it."""
+    from datetime import UTC, datetime, timedelta
+
+    body = qr_payment_body()
+    body["datePaid"] = int((datetime.now(UTC) + timedelta(minutes=skew_minutes)).timestamp())
+    await post(client, body)
+    event = await asyncio.wait_for(listener.get(), timeout=1)
+    assert event["age_reference_at"] == event["received_at"]
+    assert event["paid_at"] != event["received_at"]  # pey's time is kept, not used for age
+    age = datetime.now(UTC) - datetime.fromisoformat(event["age_reference_at"])
+    assert age < timedelta(seconds=120)
+    listed = (await client.get("/api/caja/caja-token-test-0001/payments")).json()["payments"]
+    assert listed[0]["age_reference_at"] == event["received_at"]
+
+
+async def test_missing_transaction_id_needs_review(client, stall_id, listener):
+    """Without a transaction id nothing makes the payment unique, so payment
+    recovery could store and announce it a second time."""
+    body = qr_payment_body()
+    del body["transactionId"]
+    resp = await post(client, body, "msg_notx")
+    assert resp.json() == {"status": "needs_review"}
+    assert await count("payments") == 0
+    assert listener.empty()
+
+
 @pytest.mark.parametrize("clabe", [None, "", "no-digits"])
 async def test_missing_clabe_needs_review(client, stall_id, listener, clabe):
     resp = await post(client, qr_payment_body(clabe=clabe), "msg_noclabe")
@@ -291,6 +331,9 @@ async def test_clabe_never_in_database_or_logs(client, stall_id, caplog):
             qr_payment_body(amount=None),  # needs_review
             qr_payment_body(event_type="codi.pn.payment_received"),  # ignored_type
         ]
+        # A tracking key that embeds the payer CLABE (SPEC 02 section 5.8).
+        bodies.append(qr_payment_body(tracking_key=f"3843CODI{TEST_CLABE}"))
+        bodies.append(qr_payment_body(clabe=OTHER_CLABE, tracking_key=f"{OTHER_CLABE}X"))
         body_with_echo = qr_payment_body()
         body_with_echo["concept"] = f"pago de {TEST_CLABE}"
         body_with_echo["metadata"]["description"] = f"Cuenta {OTHER_CLABE} ordenante"
@@ -308,7 +351,7 @@ async def test_clabe_never_in_database_or_logs(client, stall_id, caplog):
             logging.getLogger(name).setLevel(logging.NOTSET)
 
     dump = await table_dump()
-    assert await count("payments") == 4
+    assert await count("payments") == 6
     for clabe in (TEST_CLABE, OTHER_CLABE):
         assert clabe not in dump
         assert clabe not in caplog.text
