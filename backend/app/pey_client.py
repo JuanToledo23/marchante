@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -67,3 +68,55 @@ async def create_codi_qr(
     if not qr_id or not qr_string:
         raise PeyError("pey response had an empty id or qrString")
     return CreatedQr(id=qr_id, qr_string=qr_string)
+
+
+class PeyRateLimited(PeyError):
+    """pey answered 429 CALL_LIMIT_REACHED (a quota per period, docs.pey.mx)."""
+
+
+@dataclass(frozen=True)
+class TransactionPage:
+    items: list[dict[str, Any]]
+    next_token: str | None
+
+
+async def list_qr_transactions(
+    client: httpx.AsyncClient, qr_id: str, next_token: str | None = None
+) -> TransactionPage:
+    """GET /transaction/codi/qr/{qr_id}: one page (20 items, newest first, per the docs).
+
+    `client` carries the base URL, the API key and the timeout (see
+    `transactions_client`). Raises PeyError (PeyRateLimited on 429); the message
+    never contains response bodies.
+    """
+    params = {"nextToken": next_token} if next_token else None
+    try:
+        response = await client.get(f"/transaction/codi/qr/{quote(qr_id, safe='')}", params=params)
+    except httpx.HTTPError as exc:
+        raise PeyError(f"request to pey failed: {type(exc).__name__}") from exc
+    if response.status_code == 429:
+        raise PeyRateLimited("pey returned HTTP 429 (CALL_LIMIT_REACHED)")
+    if response.status_code != 200:
+        raise PeyError(f"pey returned HTTP {response.status_code}")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise PeyError("pey returned a body that is not JSON") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+        raise PeyError("pey response has no items list")
+    token = data.get("nextToken")
+    return TransactionPage(
+        items=[item for item in data["items"] if isinstance(item, dict)],
+        next_token=token if isinstance(token, str) and token else None,
+    )
+
+
+def transactions_client(timeout_seconds: float = 15.0) -> httpx.AsyncClient:
+    settings = get_settings()
+    if not settings.pey_api_key:
+        raise PeyError("PEY_API_KEY is not configured")
+    return httpx.AsyncClient(
+        base_url=settings.pey_api_base,
+        timeout=timeout_seconds,
+        headers={"Authorization": f"Bearer {settings.pey_api_key}"},
+    )

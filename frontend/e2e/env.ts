@@ -35,4 +35,6 @@ export const backendEnv: Record<string, string> = {
   APP_BASE_URL: BACKEND_URL,
   FRONTEND_DIST: "../frontend/dist",
   SSE_HEARTBEAT_SECONDS: "5",
+  // Payment recovery runs against the pey stub every 2 s, so a test can watch it.
+  RECONCILE_INTERVAL_SECONDS: "2",
 };

@@ -13,6 +13,7 @@ from sqlalchemy import text
 from app import admin, owner, stalls, webhooks
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
+from app.reconcile import Reconciler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -38,8 +39,14 @@ logging.getLogger("uvicorn.access").addFilter(MaskPrivateTokens())
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    yield
-    await dispose_engine()
+    # Payment recovery runs in this single app process (ADR-10, single machine).
+    reconciler = Reconciler(get_settings().reconcile_interval_seconds)
+    reconciler.start()
+    try:
+        yield
+    finally:
+        await reconciler.stop()
+        await dispose_engine()
 
 
 def create_app() -> FastAPI:
