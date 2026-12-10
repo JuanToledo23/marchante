@@ -1,6 +1,7 @@
 """FastAPI application: API under /api, webhooks under /webhooks, SPA for the rest."""
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,6 +15,22 @@ from app.config import get_settings
 from app.db import dispose_engine, get_engine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+_CAJA_TOKEN_IN_PATH = re.compile(r"(/caja/)[^/?\s\"]+")
+
+
+class MaskCajaToken(logging.Filter):
+    """The Caja token is the only key to a stall's payments: keep it out of access logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _CAJA_TOKEN_IN_PATH.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
+            )
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(MaskCajaToken())
 
 
 @asynccontextmanager
