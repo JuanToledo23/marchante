@@ -103,10 +103,11 @@ accepts the spec's alternatives because no real payload has been seen yet.
   Doing it ourselves handles both cases the same way. The server still honors
   `Last-Event-ID` (it takes precedence over `?after`) and sends `retry: 3000`.
 - **B20. Subscribe first, then replay.** The server subscribes to the
-  broadcaster before reading the replay from the database, and skips ids it has
-  already sent, so nothing is lost or duplicated in between. Replay is capped at
-  500 events. Each subscriber queue is capped at 1000 events; a stuck page
-  catches up by replay after reconnecting.
+  broadcaster before reading the replay from the database, and skips live
+  events whose id the replay already sent, so nothing is lost or duplicated in
+  between. Replay is read in pages of 500 until nothing is left (see D3). Each
+  subscriber queue is capped at 1000 events; a stuck page catches up by replay
+  after reconnecting.
 - **B21. The heartbeat also carries `server_now`.** It is not used yet; the age
   rule uses the `server_now` on each payment event.
 
@@ -146,8 +147,9 @@ accepts the spec's alternatives because no real payload has been seen yet.
 
 - **B33. Local ports:** Postgres `5544`, API `8080`, Vite `5174`. The defaults
   5432, 5433, 8000 and 5173 were already in use on this machine. The tests use a
-  separate `marchante_test` database, created by
-  `scripts/init-test-db.sql`.
+  separate `marchante_test` database and the end-to-end tests use
+  `marchante_e2e`, both created by `scripts/init-test-db.sql` (and by
+  `make e2e-db` on a volume created before that line existed).
 - **B34. Fly region `dfw` (Dallas).** Fly has no region in Mexico (`qro` is no
   longer listed), and `dfw` is the closest region that supports Managed
   Postgres. `fly platform regions` could not be run because the local fly
@@ -181,6 +183,100 @@ accepts the spec's alternatives because no real payload has been seen yet.
   `POST /codi/qr`. The docs suggest it (both are Banxico's IDC). If they differ,
   the `metadata.externalMetadata.stall_id` fallback still matches the stall.
 - pey's retry policy and timeout.
-- Spoken output on real phones (voice availability, iOS behavior). Chrome was not
-  available for automated UI checks in this session. The UI was verified by build,
-  type-check and API/SSE end-to-end runs only.
+- Spoken output on real phones (voice availability, iOS behavior), the screen
+  wake lock, and audio after the phone has been idle for hours. Every screen and
+  state is verified in desktop Chromium by the end-to-end suite (section D), with
+  `speechSynthesis` replaced by a recorder; real voices and real devices are not.
+
+## D. Release-quality pass (end-to-end tests and review)
+
+**End-to-end tests (`make e2e`, `frontend/e2e/`)**
+
+- **D1. The e2e stack is the production shape.** FastAPI serves the built
+  frontend from `frontend/dist`, against its own database `marchante_e2e`, so
+  the tests exercise the same single-origin setup as the Fly image. A second
+  Playwright project runs one test through the Vite dev server on port 5199 to
+  prove the dev proxy, the API and SSE do not depend on the dev port.
+- **D2. pey is a local stub** (`e2e/pey-stub.mjs`, a plain Node HTTP server).
+  `PEY_API_BASE` points at it and `PEY_API_KEY` is a throwaway value, both set
+  explicitly so nothing from a developer's `.env` leaks into the run. A failure
+  is armed through a stub-only control route; the app has no such route.
+- **D3. Connection loss is simulated with a TCP "network switch"**
+  (`e2e/net-switch.mjs`) between the browser and the backend. Chromium's offline
+  emulation does not interrupt an SSE stream that is already open (heartbeats
+  kept arriving), so it cannot reproduce a mobile network that dies. The switch
+  stops forwarding bytes in both directions (a silent failure, the hard case
+  for the 15 s rule) and, when restored, drops the connections it held, as a
+  phone's network stack would.
+- **D4. The payment older than 120 s is inserted directly into the e2e
+  database** while the page is cut off. `received_at` is set by the server at
+  receipt, so the only alternative is a test that waits more than two minutes.
+  The fresh payment in the same test goes through a real signed webhook.
+- **D5. `speechSynthesis` is replaced by a recorder** in the e2e page, so tests
+  assert the exact spoken strings and their order.
+- **D6. Acceptance rules are checked automatically on every screen at 360 px**
+  (`expectMobileAcceptance` in `e2e/support.ts`): no horizontal scroll, every
+  visible text >= 18 px, last amount >= 48 px, the number of primary actions,
+  every tap target >= 48 x 48 px, axe-core WCAG 2.1 A/AA with no violations,
+  `lang="es-MX"`, and no common English UI words. Screenshots at 360x740 and
+  1280x800 and a print-media PDF of the QR page go to
+  `frontend/e2e-artifacts/` (git-ignored, excluded from the Docker context).
+
+**Bugs fixed (each with a regression test that fails on the previous code)**
+
+- **D7. `/payments` read `last_payment_id` after the list.** A payment
+  committed between the two reads was counted in `last_payment_id` without
+  being listed, and the SSE replay (`?after=last_payment_id`) skipped it, so the
+  page never showed it. The id is now read first; a payment committed in
+  between has a greater id and is replayed.
+- **D8. The SSE stream dropped live payments with a lower id than the last one
+  sent.** Two webhooks for one stall can commit in the opposite order of their
+  ids. The stream now skips only ids its own replay already sent.
+- **D9. The SSE replay stopped at 500 payments**, so a longer outage lost the
+  rest until the next reconnect. It now pages until exhausted.
+- **D10. The SSE endpoint subscribed before the response started.** A client
+  that left before the first byte leaked a subscriber. It now subscribes inside
+  the stream, whose `finally` always unsubscribes. The unused `Request`
+  parameter was removed.
+- **D11. An amount too large for BIGINT returned HTTP 500 on every retry.**
+  Amounts above 999,999,999.99 pesos (the largest the Caja can say in words)
+  now go to `needs_review`, like any other unusable amount.
+- **D12. A signed body that is not JSON was stored as `ignored_type`**,
+  contradicting B3. It is now `needs_review`.
+
+**Security and privacy**
+
+- **D13. The Caja token is masked in uvicorn access logs** (`/caja/***`). It is
+  the only key to a stall's payments, and every Caja request carries it in the
+  path, so `fly logs` would otherwise show it.
+- **D14. `react-router-dom` 6 → 7.** `npm audit` reported a high-severity
+  advisory for react-router 6, which ships to production. The app only uses
+  `BrowserRouter`, `Routes`, `Route` and `useParams`, unchanged in v7; the e2e
+  suite covers every route. `npm audit fix` also updated dev dependencies
+  within their ranges.
+- **D15. Remaining `npm audit` findings are accepted for now:** `vitest`
+  (`@vitest/mocker`, `tinypool`). They affect only the local test runner, are
+  not reachable from the app or the Docker image, and the fix is a major
+  version (vitest 5).
+
+**Screens**
+
+- **D16. Admin signs in with an explicit "Entrar" step.** The token used to be
+  checked on every keystroke, which sent one request per letter and flashed
+  "token inválido" while typing. Now each step has one primary action: "Entrar",
+  then "Crear puesto". A stored token is checked once when the page opens; a
+  401 while creating returns to the sign-in step. "Cambiar token" signs out.
+- **D17. Admin links are relative** (`qr_path`, `caja_path`, added to the API
+  next to the absolute URLs). The absolute URLs come from `APP_BASE_URL`, which
+  in dev is wrong whenever Vite moves to another port; relative links always
+  open on the host the admin is using.
+- **D18. "Sin conexión" is a large red banner**, not only a small pill: the
+  phone sits on a shelf and is read from a distance, and while offline nothing
+  is announced. It is a `role="alert"`; "Conectado" stays a polite
+  `role="status"`.
+- **D19. Load errors have a "Reintentar" button** on the Caja and the QR page;
+  before, a network error left a disabled button and no way out but reloading.
+- **D20. Visual tokens raised for sunlight:** darker text and muted text
+  (>= 8.9:1), solid red banner, thicker borders, focus outline, disabled buttons
+  with readable text, every link and button at least 48 px tall.
+

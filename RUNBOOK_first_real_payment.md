@@ -48,11 +48,12 @@ Debe responder `{"ok":true}`.
 ## 3. Crear el puesto en `/admin`
 
 1. Abre `https://marchante.fly.dev/admin`.
-2. En **Token de administrador**, pega tu `ADMIN_TOKEN` (de tu gestor de contraseñas).
+2. En **Token de administrador**, pega tu `ADMIN_TOKEN` (de tu gestor de contraseñas)
+   y toca **Entrar**. Si dice «Token de administrador inválido.», revisa el valor.
 3. En **Nuevo puesto**, escribe el **Nombre del puesto** (por ejemplo, `Puesto de prueba`).
    El **Nombre del titular de la cuenta** es opcional.
-4. Toca **Crear puesto**. Debe aparecer «Listo: se creó …» y el puesto en la lista,
-   con dos enlaces: **Página del QR** y **Caja (privado)**.
+4. Toca **Crear puesto**. Debe aparecer «Listo: se creó …» y el puesto al inicio de
+   **Puestos creados**, con dos enlaces: **Página del QR** y **Caja (privado)**.
    - Si dice «No se pudo crear el código QR con el banco», revisa `PEY_API_KEY`
      con `fly secrets list` y `fly logs -a marchante`. No se guardó nada, así que
      puedes intentar de nuevo.
@@ -63,7 +64,8 @@ Debe responder `{"ok":true}`.
    mensaje a ti mismo) y ábrelo en Chrome (Android) o Safari (iPhone).
 2. Sube el volumen y quita el modo silencio.
 3. Toca **Activar sonido**. El celular debe decir **«Sonido activado»**.
-4. Arriba debe aparecer **Conectado**.
+4. Arriba debe aparecer **Conectado**. Si aparece un aviso rojo **Sin conexión**,
+   revisa el internet del celular; la página se reconecta sola.
 5. Deja el celular conectado a la corriente, con la pantalla encendida.
 
 ## 5. Mostrar el QR y pagar $0.01
