@@ -1,13 +1,22 @@
-/* Mobile-first: designed for a 360 px wide viewport. Body text >= 18 px. */
+/*
+ * Mobile-first: designed for a 360 px wide viewport first.
+ * Rules: text >= 18 px, last payment amount >= 48 px, one primary action per
+ * screen, tap targets >= 48 px, WCAG AA contrast. The Caja is read from a shelf
+ * in a bright, busy market: high contrast, few elements, large type.
+ */
 :root {
   --bg: #fbfaf7;
-  --fg: #1a1a1a;
-  --muted: #5c5c5c;
-  --green: #0f6b3a;
+  --fg: #141414;
+  --muted: #474747; /* 8.9:1 on --bg */
+  --green: #0f6b3a; /* white text: 6.7:1 */
   --green-dark: #0a4f2a;
-  --red: #b3261e;
+  --green-soft: #dcefe3;
+  --red: #a4231b; /* white text: 7.4:1 */
+  --red-soft: #fbe4e1;
+  --amber: #7a4f00; /* 7.1:1 on white */
   --card: #ffffff;
-  --line: #e3e0d8;
+  --line: #d9d5cb;
+  --focus: #1d4ed8;
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 18px;
@@ -29,16 +38,27 @@ body {
 h1 {
   font-size: 1.75rem;
   line-height: 1.2;
-  margin: 0 0 0.5rem;
+  margin: 0;
 }
 
 h2 {
   font-size: 1.25rem;
-  margin: 0 0 0.75rem;
+  line-height: 1.25;
+  margin: 0;
+}
+
+p {
+  margin: 0;
 }
 
 a {
   color: var(--green-dark);
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .screen {
@@ -63,8 +83,8 @@ a {
 }
 
 .eyebrow {
-  margin: 0;
   font-size: 1rem;
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted);
@@ -77,7 +97,6 @@ a {
 
 .hint {
   color: var(--muted);
-  margin: 0;
 }
 
 .error {
@@ -90,35 +109,70 @@ a {
   font-weight: 600;
 }
 
-button.primary {
+.notice {
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+
+.notice.error {
+  background: var(--red-soft);
+}
+
+.notice.ok {
+  background: var(--green-soft);
+}
+
+/* --- Buttons ---------------------------------------------------------- */
+
+button {
+  font: inherit;
+  touch-action: manipulation;
+}
+
+.primary {
   appearance: none;
   border: 0;
   border-radius: 14px;
   background: var(--green);
   color: #fff;
-  font: inherit;
   font-size: 1.25rem;
   font-weight: 700;
   min-height: 64px;
   padding: 0.75rem 1.25rem;
   width: 100%;
   cursor: pointer;
-  touch-action: manipulation;
 }
 
-button.primary:active {
+.primary:active {
   background: var(--green-dark);
 }
 
-button.primary:disabled {
-  background: #9bb5a6;
+.primary:disabled {
+  background: #c9d6ce;
+  color: #2f3b33;
   cursor: default;
 }
 
-button.huge {
+.huge {
   min-height: 120px;
   font-size: 1.75rem;
   border-radius: 20px;
+}
+
+/* Secondary actions look like links but keep a 48 px tap target. */
+.link-button {
+  appearance: none;
+  background: none;
+  border: 0;
+  color: var(--green-dark);
+  font-weight: 600;
+  text-decoration: underline;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 0.25rem;
+  cursor: pointer;
+  align-self: flex-start;
 }
 
 /* --- Caja ------------------------------------------------------------- */
@@ -132,6 +186,7 @@ button.huge {
 
 .stall-name-small {
   font-weight: 700;
+  font-size: 1.125rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -142,29 +197,43 @@ button.huge {
   font-weight: 700;
   border-radius: 999px;
   padding: 0.35rem 0.85rem;
-}
-
-.status.ok {
-  background: #dff1e6;
+  background: var(--green-soft);
   color: var(--green-dark);
 }
 
-.status.down {
-  background: #fbe2df;
-  color: var(--red);
+.status.waiting-net {
+  background: #ecebe6;
+  color: var(--fg);
+}
+
+/* Unmissable from across the stall: the phone is not listening for payments. */
+.offline-banner {
+  background: var(--red);
+  color: #fff;
+  border-radius: 18px;
+  padding: 1rem;
+  text-align: center;
+}
+
+.offline-banner strong {
+  display: block;
+  font-size: 1.75rem;
+  line-height: 1.2;
 }
 
 .last {
   background: var(--card);
-  border: 1px solid var(--line);
+  border: 2px solid var(--line);
   border-radius: 18px;
   padding: 1.25rem 1rem;
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 .last-amount {
-  margin: 0.25rem 0;
-  font-size: 3.5rem; /* >= 48 px */
+  font-size: 3.5rem; /* 63 px, >= 48 px */
   font-weight: 800;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -172,40 +241,33 @@ button.huge {
 }
 
 .last-meta {
-  margin: 0;
   font-size: 1.25rem;
   color: var(--muted);
 }
 
 .waiting {
-  margin: 1.5rem 0;
+  margin: 1.25rem 0;
   font-size: 1.25rem;
   color: var(--muted);
 }
 
 .offline-tag {
-  color: #8a5a00;
+  color: var(--amber);
   font-style: normal;
-  font-weight: 600;
-  margin: 0.25rem 0 0;
-}
-
-.list-title {
-  margin-top: 0.5rem;
+  font-weight: 700;
 }
 
 .payments {
   list-style: none;
-  margin: 0;
+  margin: 0.5rem 0 0;
   padding: 0;
 }
 
 .payments li {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 0.75rem;
-  align-items: baseline;
-  padding: 0.7rem 0;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.75rem;
+  padding: 0.75rem 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -215,18 +277,21 @@ button.huge {
 }
 
 .payments .meta {
+  grid-column: 1;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
 
 .payments .time {
+  grid-column: 2;
+  grid-row: 1;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .fixed-note {
   margin-top: auto;
-  font-size: 1rem;
+  padding-top: 1rem;
   color: var(--muted);
   text-align: center;
 }
@@ -237,7 +302,7 @@ button.huge {
   background: #fff;
   padding: 0.75rem;
   border-radius: 12px;
-  border: 1px solid var(--line);
+  border: 2px solid var(--line);
 }
 
 .qr-box svg {
@@ -250,12 +315,10 @@ button.huge {
 .qr-instructions {
   font-size: 1.25rem;
   font-weight: 600;
-  margin: 0;
   max-width: 22rem;
 }
 
 .qr-holder {
-  margin: 0;
   color: var(--muted);
 }
 
@@ -275,16 +338,19 @@ button.huge {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  font-weight: 600;
 }
 
 .field input {
   font: inherit;
+  font-weight: 400;
   font-size: 1.125rem;
   min-height: 52px;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #b9b5ab;
+  border: 2px solid #8c887e;
   border-radius: 10px;
   background: #fff;
+  color: var(--fg);
   width: 100%;
 }
 
@@ -297,10 +363,19 @@ button.huge {
   gap: 0.75rem;
 }
 
+.stall-list .card {
+  gap: 0.25rem;
+}
+
+.stall-list .new {
+  border: 2px solid var(--green);
+}
+
 .stall-list a {
-  min-height: 44px;
+  min-height: 48px;
   display: flex;
   align-items: center;
+  align-self: flex-start;
 }
 
 /* --- Print: one clean page with only the QR content -------------------- */

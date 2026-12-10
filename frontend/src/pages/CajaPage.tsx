@@ -19,19 +19,22 @@ const LIST_MAX = 50;
 const RECONNECT_DELAY_MS = 3000;
 
 interface ListedPayment extends PaymentEvent {
+  /** Arrived more than 120 s late: listed with "Llegó sin conexión", never spoken. */
   offline: boolean;
 }
 
+type StallLoad = { state: "loading" } | { state: "ready"; name: string } | { state: "error"; message: string } | { state: "notFound" };
+
 export default function CajaPage() {
   const { token = "" } = useParams();
-  const [stallName, setStallName] = useState<string | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [stall, setStall] = useState<StallLoad>({ state: "loading" });
   const [active, setActive] = useState(false);
   const [conn, setConn] = useState<ConnectionState>(initialConnection);
   const [payments, setPayments] = useState<ListedPayment[]>([]);
 
-  const queueRef = useRef<AnnouncementQueue>(new AnnouncementQueue(browserSpeaker));
+  const queueRef = useRef<AnnouncementQueue | null>(null);
+  queueRef.current ??= new AnnouncementQueue(browserSpeaker);
+  const queue = queueRef.current;
   const connRef = useRef<ConnectionState>(initialConnection);
   const sourceRef = useRef<EventSource | null>(null);
   const lastIdRef = useRef<number | null>(null); // null until today's list is loaded
@@ -39,52 +42,62 @@ export default function CajaPage() {
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectRef = useRef<() => void>(() => undefined);
 
-  useEffect(() => {
-    document.title = "Caja · Marchante";
-    warmUpVoices();
+  const loadStall = useCallback(() => {
+    setStall({ state: "loading" });
     api
       .cajaStall(token)
-      .then((s) => setStallName(s.name))
+      .then((s) => setStall({ state: "ready", name: s.name }))
       .catch((err) => {
-        if (err instanceof ApiError && err.status === 404) setNotFound(true);
-        else setLoadError(err.message);
+        if (err instanceof ApiError && err.status === 404) setStall({ state: "notFound" });
+        else setStall({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar la Caja." });
       });
   }, [token]);
 
-  const dispatch = useCallback((input: ConnectionInput) => {
-    const { state, effects } = connectionReducer(connRef.current, input);
-    connRef.current = state;
-    setConn(state);
-    for (const effect of effects) {
-      if (effect === "announceLost") queueRef.current.enqueueMessage("Sin conexión");
-      if (effect === "announceRecovered") queueRef.current.enqueueMessage("Conexión recuperada");
-      if (effect === "reconnect") {
-        sourceRef.current?.close();
-        sourceRef.current = null;
-        window.clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = window.setTimeout(() => connectRef.current(), RECONNECT_DELAY_MS);
-      }
-    }
-  }, []);
+  useEffect(() => {
+    document.title = "Caja · Marchante";
+    warmUpVoices();
+    loadStall();
+  }, [loadStall]);
 
-  const handlePayment = useCallback((event: PaymentEvent) => {
-    if (lastIdRef.current === null || event.id > lastIdRef.current) lastIdRef.current = event.id;
-    const queue = queueRef.current;
-    const offline = classifyPayment(event) === "silent";
-    if (offline) queue.markSeen(event.id);
-    else queue.enqueuePayment(event.id, event.amount_centavos, event.bank_name);
-    setPayments((current) => {
-      if (current.some((p) => p.id === event.id)) return current;
-      return [{ ...event, offline }, ...current].sort((a, b) => b.id - a.id).slice(0, LIST_MAX);
-    });
-  }, []);
+  const dispatch = useCallback(
+    (input: ConnectionInput) => {
+      const { state, effects } = connectionReducer(connRef.current, input);
+      connRef.current = state;
+      setConn(state);
+      for (const effect of effects) {
+        if (effect === "announceLost") queue.enqueueMessage("Sin conexión");
+        if (effect === "announceRecovered") queue.enqueueMessage("Conexión recuperada");
+        if (effect === "reconnect") {
+          sourceRef.current?.close();
+          sourceRef.current = null;
+          window.clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = window.setTimeout(() => connectRef.current(), RECONNECT_DELAY_MS);
+        }
+      }
+    },
+    [queue],
+  );
+
+  const handlePayment = useCallback(
+    (event: PaymentEvent) => {
+      if (lastIdRef.current === null || event.id > lastIdRef.current) lastIdRef.current = event.id;
+      const offline = classifyPayment(event) === "silent";
+      if (offline) queue.markSeen(event.id);
+      else queue.enqueuePayment(event.id, event.amount_centavos, event.bank_name);
+      setPayments((current) => {
+        if (current.some((p) => p.id === event.id)) return current;
+        return [{ ...event, offline }, ...current].sort((a, b) => b.id - a.id).slice(0, LIST_MAX);
+      });
+    },
+    [queue],
+  );
 
   const connect = useCallback(async () => {
     dispatch({ type: "connect", now: Date.now() });
     if (lastIdRef.current === null) {
       try {
         const today = await api.cajaPayments(token);
-        today.payments.forEach((p) => queueRef.current.markSeen(p.id));
+        today.payments.forEach((p) => queue.markSeen(p.id));
         setPayments(today.payments.map((p) => ({ ...p, offline: false })));
         lastIdRef.current = today.last_payment_id;
       } catch {
@@ -114,7 +127,7 @@ export default function CajaPage() {
       source.close();
       dispatch({ type: "error", now: Date.now() });
     };
-  }, [dispatch, handlePayment, token]);
+  }, [dispatch, handlePayment, queue, token]);
 
   connectRef.current = () => void connect();
 
@@ -166,41 +179,65 @@ export default function CajaPage() {
     [],
   );
 
-  if (notFound) return <NotFound />;
+  if (stall.state === "notFound") return <NotFound />;
 
-  if (!active) {
+  if (!active || stall.state !== "ready") {
     return (
       <main className="screen center">
         <p className="eyebrow">Caja</p>
-        <h1 className="stall-name">{stallName ?? (loadError ? "" : "Cargando…")}</h1>
-        {loadError && <p className="error">{loadError}</p>}
-        <button className="primary huge" onClick={activate} disabled={!stallName}>
-          Activar sonido
-        </button>
-        <p className="hint">Toca una vez para que el celular diga cada pago en voz alta.</p>
+        {stall.state === "ready" && <h1 className="stall-name">{stall.name}</h1>}
+        {stall.state === "loading" && (
+          <h1 className="stall-name" aria-busy="true">
+            Cargando…
+          </h1>
+        )}
+        {stall.state === "error" ? (
+          <>
+            <p className="notice error" role="alert">
+              {stall.message}
+            </p>
+            <button className="primary huge" onClick={loadStall}>
+              Reintentar
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="primary huge" onClick={activate} disabled={stall.state !== "ready"}>
+              Activar sonido
+            </button>
+            <p className="hint">Toca una vez para que el celular diga cada pago en voz alta.</p>
+          </>
+        )}
       </main>
     );
   }
 
   const last = payments[0];
-  const connected = conn.status === "connected";
+  const offline = conn.status === "disconnected";
   return (
     <main className="screen caja">
       <header className="caja-header">
-        <span className="stall-name-small">{stallName}</span>
-        <span className={`status ${connected ? "ok" : "down"}`} role="status" aria-live="polite">
-          {connected ? "Conectado" : conn.status === "connecting" ? "Conectando…" : "Sin conexión"}
-        </span>
+        <span className="stall-name-small">{stall.name}</span>
+        {!offline && (
+          <span className={`status${conn.status === "connected" ? "" : " waiting-net"}`} role="status" aria-live="polite">
+            {conn.status === "connected" ? "Conectado" : "Conectando…"}
+          </span>
+        )}
       </header>
 
-      <section className="last" aria-live="polite">
+      {offline && (
+        <div className="offline-banner" role="alert">
+          <strong>Sin conexión</strong>
+          <p>Revisa el internet del celular. Los pagos aparecerán al volver la conexión.</p>
+        </div>
+      )}
+
+      <section className="last" aria-live="polite" aria-label="Último pago">
         {last ? (
           <>
             <p className="eyebrow">Último pago</p>
             <p className="last-amount">{formatMoney(last.amount_centavos)}</p>
-            <p className="last-meta">
-              {[last.bank_name, formatTime(last.received_at)].filter(Boolean).join(" · ")}
-            </p>
+            <p className="last-meta">{[last.bank_name, formatTime(last.received_at)].filter(Boolean).join(" · ")}</p>
             {last.offline && <p className="offline-tag">Llegó sin conexión</p>}
           </>
         ) : (
@@ -211,23 +248,26 @@ export default function CajaPage() {
       <button
         className="primary"
         disabled={!last}
-        onClick={() => last && queueRef.current.repeat(last.id, last.amount_centavos, last.bank_name)}
+        onClick={() => last && queue.repeat(last.id, last.amount_centavos, last.bank_name)}
       >
         Repetir último
       </button>
 
       {payments.length > 0 && (
-        <section>
-          <h2 className="list-title">Pagos de hoy</h2>
+        <section aria-labelledby="today-title">
+          <h2 id="today-title">Pagos de hoy</h2>
           <ul className="payments">
             {payments.map((p) => (
-              <li key={p.id}>
+              <li key={p.id} data-payment-id={p.id}>
                 <span className="amount">{formatMoney(p.amount_centavos)}</span>
-                <span className="meta">
-                  {p.bank_name ?? ""}
-                  {p.offline && <em className="offline-tag"> Llegó sin conexión</em>}
-                </span>
                 <span className="time">{formatTime(p.received_at)}</span>
+                {(p.bank_name || p.offline) && (
+                  <span className="meta">
+                    {p.bank_name}
+                    {p.bank_name && p.offline && " · "}
+                    {p.offline && <em className="offline-tag">Llegó sin conexión</em>}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
