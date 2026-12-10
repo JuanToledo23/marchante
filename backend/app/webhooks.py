@@ -133,6 +133,10 @@ async def _process(
             log.info("pey webhook %s: %s", webhook_id, status)
             return _status(status)
 
+        # A signed body that is not JSON cannot be classified: keep it for review.
+        if body is None:
+            return await set_status("needs_review")
+
         # 3. Only QR payments matter in stage 1.
         if event_type != QR_PAYMENT_EVENT:
             return await set_status("ignored_type")

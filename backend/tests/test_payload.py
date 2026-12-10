@@ -14,9 +14,14 @@ def test_amount_to_centavos(value, expected):
     assert amount_to_centavos(value) == expected
 
 
-@pytest.mark.parametrize("value", [None, 0, -1, "x", "", True, "NaN", "Infinity", 0.001, {}])
+@pytest.mark.parametrize("value", [None, 0, -1, "x", "", True, "NaN", "Infinity", 0.001, {}, 1e17, "1000000000"])
 def test_amount_to_centavos_rejects(value):
     assert amount_to_centavos(value) is None
+
+
+def test_amount_upper_bound():
+    assert amount_to_centavos("999999999.99") == 99_999_999_999
+    assert amount_to_centavos("1000000000.00") is None
 
 
 def test_paid_at_formats():

@@ -220,6 +220,26 @@ async def test_missing_or_invalid_amount_needs_review(client, stall_id, listener
     assert listener.empty()
 
 
+async def test_absurd_amount_needs_review_instead_of_failing(client, stall_id, listener):
+    """Regression: an amount too large for BIGINT made every retry fail with HTTP 500."""
+    resp = await post(client, qr_payment_body(amount=1e17), "msg_huge")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "needs_review"}
+    assert await event_status("msg_huge") == "needs_review"
+    assert await count("payments") == 0
+    assert listener.empty()
+
+
+async def test_signed_body_that_is_not_json_needs_review(client, stall_id, listener):
+    """Regression: a signed non-JSON body was stored as ignored_type (DECISIONS B3)."""
+    raw, headers = signed("this is not json", "msg_notjson")
+    resp = await client.post(URL, content=raw, headers=headers)
+    assert resp.json() == {"status": "needs_review"}
+    assert await event_status("msg_notjson") == "needs_review"
+    assert await count("payments") == 0
+    assert listener.empty()
+
+
 async def test_amount_as_string_is_accepted(client, stall_id, listener):
     await post(client, qr_payment_body(amount="0.01"))
     event = await asyncio.wait_for(listener.get(), timeout=1)

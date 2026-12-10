@@ -23,6 +23,11 @@ CLABE_KEYS = ("clabe", "payerClabe", "payer_clabe", "clabeOrdenante")
 STALL_ID_KEYS = ("stall_id",)
 EVENT_TYPE_KEYS = ("type", "event_type", "eventType")
 
+# 999,999,999.99 pesos: the largest amount the Caja can say in words. Anything
+# above is not a real stall payment, and it would also overflow the BIGINT column,
+# which would fail every retry with HTTP 500 instead of parking it for review.
+MAX_AMOUNT_CENTAVOS = 99_999_999_999
+
 
 def _dicts_breadth_first(root: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
@@ -62,7 +67,7 @@ def amount_to_centavos(value: Any) -> int | None:
     if centavos != centavos.to_integral_value():
         return None  # fractions of a centavo: not a real MXN amount
     result = int(centavos)
-    return result if result > 0 else None
+    return result if 0 < result <= MAX_AMOUNT_CENTAVOS else None
 
 
 def parse_paid_at(value: Any) -> datetime | None:
