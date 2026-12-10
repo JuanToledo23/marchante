@@ -14,7 +14,7 @@ from app.db import get_engine
 TEST_CLABE = "012180098765432107"
 OTHER_CLABE = "072180011223344556"
 
-ALL_TABLES = ("stalls", "webhook_events", "webhook_rejections", "payments")
+ALL_TABLES = ("stalls", "webhook_events", "webhook_rejections", "payments", "payer_stall_stats")
 
 
 def qr_payment_body(
@@ -26,13 +26,14 @@ def qr_payment_body(
     bank_code: Any = 40012,
     stall_public_id: str | None = None,
     event_type: str = "codi.qr.payment_received",
+    tracking_key: str | None = None,
 ) -> dict[str, Any]:
     """Shape documented at docs.pey.mx (flat body, payer data inside `metadata`)."""
     metadata: dict[str, Any] = {
         "bankCode": bank_code,
         "accountType": 40,
         "description": "Pago CoDi",
-        "trackingKey": "CODI" + uuid.uuid4().hex[:16].upper(),
+        "trackingKey": tracking_key or "CODI" + uuid.uuid4().hex[:16].upper(),
         "externalMetadata": {"stall_id": stall_public_id} if stall_public_id else {},
     }
     if clabe is not None:
@@ -81,14 +82,25 @@ async def count(table: str, where: str = "TRUE") -> int:
         return (await conn.execute(text(f"SELECT count(*) FROM {table} WHERE {where}"))).scalar_one()
 
 
-async def make_stall(public_id: str = "pubTEST1", qr_id: str = "QRTEST0001", token: str = "caja-token-test-0001") -> int:
+async def make_stall(
+    public_id: str = "pubTEST1",
+    qr_id: str = "QRTEST0001",
+    token: str = "caja-token-test-0001",
+    owner_token: str | None = None,
+) -> int:
     async with get_engine().begin() as conn:
         return (
             await conn.execute(
                 text(
-                    "INSERT INTO stalls (public_id, caja_token, name, pey_qr_id, qr_string) "
-                    "VALUES (:p, :t, 'Pollería Doña Mari', :q, :s) RETURNING id"
+                    "INSERT INTO stalls (public_id, caja_token, owner_token, name, pey_qr_id, qr_string) "
+                    "VALUES (:p, :t, :o, 'Pollería Doña Mari', :q, :s) RETURNING id"
                 ),
-                {"p": public_id, "t": token, "q": qr_id, "s": '{"TYP":20,"v":{"DEV":"x"}}'},
+                {
+                    "p": public_id,
+                    "t": token,
+                    "o": owner_token or f"owner-{token}",
+                    "q": qr_id,
+                    "s": '{"TYP":20,"v":{"DEV":"x"}}',
+                },
             )
         ).scalar_one()

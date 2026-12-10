@@ -19,6 +19,8 @@ os.environ.update(
         "PAYER_FINGERPRINT_PEPPER": "test-pepper",
         "APP_BASE_URL": "https://marchante.test",
         "SSE_HEARTBEAT_SECONDS": "0.3",
+        # Recovery passes are run explicitly by the tests, never in the background.
+        "RECONCILE_INTERVAL_SECONDS": "0",
         "FRONTEND_DIST": "",
     }
 )
@@ -48,7 +50,7 @@ async def clean_tables(migrated_database) -> None:
     async with get_engine().begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE payments, webhook_events, webhook_rejections, stalls RESTART IDENTITY CASCADE"
+                "TRUNCATE payer_stall_stats, payments, webhook_events, webhook_rejections, stalls RESTART IDENTITY CASCADE"
             )
         )
         await conn.execute(text("ALTER SEQUENCE stall_numref_seq RESTART WITH 1"))

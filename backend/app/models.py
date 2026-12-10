@@ -3,14 +3,18 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    CheckConstraint,
     BigInteger,
+    Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
+    PrimaryKeyConstraint,
     Sequence,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -20,6 +24,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 stall_numref_seq = Sequence("stall_numref_seq", start=1)
 
 WEBHOOK_STATUSES = ("processed", "duplicate", "unmatched", "ignored_type", "needs_review")
+PAYMENT_SOURCES = ("webhook", "reconciliation")
+
+# Pilón rule limits (SPEC 02 section 5.1 and 5.6). The database enforces the
+# structural ones; the owner API enforces the full ranges.
+PILON_EVERY_MIN = 2
+PILON_EVERY_MAX = 20
+PILON_EVERY_DEFAULT = 5
 
 
 class Base(DeclarativeBase):
@@ -39,6 +50,24 @@ class Stall(Base):
     pey_bank_account_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # Private link of the stall's owner (/dueno/{owner_token}), 128 random bits.
+    owner_token: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Pilón rule. Changes apply to payments inserted afterwards (snapshot on payments).
+    pilon_enabled: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
+    pilon_every: Mapped[int] = mapped_column(Integer, server_default=str(PILON_EVERY_DEFAULT), nullable=False)
+    pilon_say_progress: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
+    # Null: every purchase counts. Otherwise the minimum amount, in centavos.
+    pilon_min_centavos: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("owner_token", name="uq_stalls_owner_token"),
+        CheckConstraint(
+            f"pilon_every BETWEEN {PILON_EVERY_MIN} AND {PILON_EVERY_MAX}", name="ck_stalls_pilon_every"
+        ),
+        CheckConstraint(
+            "pilon_min_centavos IS NULL OR pilon_min_centavos > 0", name="ck_stalls_pilon_min_centavos"
+        ),
     )
 
 
@@ -76,7 +105,8 @@ class Payment(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     stall_id: Mapped[int] = mapped_column(ForeignKey("stalls.id"), nullable=False)
-    webhook_event_id: Mapped[int] = mapped_column(ForeignKey("webhook_events.id"), nullable=False)
+    # Null for payments recovered by reconciliation (no webhook arrived).
+    webhook_event_id: Mapped[int | None] = mapped_column(ForeignKey("webhook_events.id"), nullable=True)
     pey_transaction_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
     tracking_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     amount_centavos: Mapped[int] = mapped_column(BigInteger, nullable=False)
@@ -85,6 +115,34 @@ class Payment(Base):
     payer_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Pilón snapshot taken when the payment is inserted; never recomputed (ADR-12).
+    # pilon_position and pilon_every are null when the payment was not counted.
+    pilon_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pilon_every: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pilon_reward: Mapped[bool] = mapped_column(Boolean, server_default="false", nullable=False)
+    source: Mapped[str] = mapped_column(Text, server_default="webhook", nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("source IN ('webhook', 'reconciliation')", name="ck_payments_source"),
+    )
+
+
+class PayerStallStats(Base):
+    """One row per payer per stall (ADR-11). Updated in the payment's transaction."""
+
+    __tablename__ = "payer_stall_stats"
+
+    stall_id: Mapped[int] = mapped_column(ForeignKey("stalls.id"), nullable=False)
+    payer_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Every payment, counted for the pilón or not (stage 3: new vs returning).
+    payments_total: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    # Counted purchases toward the next pilón.
+    count_since_reward: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    rewards_total: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    first_paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (PrimaryKeyConstraint("stall_id", "payer_fingerprint", name="pk_payer_stall_stats"),)
 
 
 Index("ix_payments_stall_received", Payment.stall_id, Payment.received_at.desc())

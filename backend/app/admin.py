@@ -55,14 +55,17 @@ def stall_out(stall: Stall) -> dict[str, Any]:
     base = get_settings().app_base_url.rstrip("/")
     qr_path = f"/qr/{stall.public_id}"
     caja_path = f"/caja/{stall.caja_token}"
+    owner_path = f"/dueno/{stall.owner_token}"
     return {
         "public_id": stall.public_id,
         "name": stall.name,
         "account_holder_name": stall.account_holder_name,
         "qr_path": qr_path,
         "caja_path": caja_path,
+        "owner_path": owner_path,
         "qr_url": base + qr_path,
         "caja_url": base + caja_path,
+        "owner_url": base + owner_path,
         "created_at": iso(stall.created_at),
     }
 
@@ -89,6 +92,7 @@ async def create_stall(
 
     public_id = secrets.token_urlsafe(6)  # 8 URL-safe characters
     caja_token = secrets.token_urlsafe(16)  # 128 random bits
+    owner_token = secrets.token_urlsafe(16)  # 128 random bits (ADR-13)
     num_ref = num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
     await session.rollback()  # end the read transaction; nothing persisted yet
 
@@ -108,6 +112,7 @@ async def create_stall(
     stall = Stall(
         public_id=public_id,
         caja_token=caja_token,
+        owner_token=owner_token,
         name=name,
         account_holder_name=holder,
         pey_qr_id=qr.id,
