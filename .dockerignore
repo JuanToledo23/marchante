@@ -6,6 +6,7 @@
 **/__pycache__
 **/.pytest_cache
 frontend/dist
+frontend/e2e-artifacts
 INVESTIGATION_*
 HANDOFF_*
 *.md

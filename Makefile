@@ -1,5 +1,5 @@
 # Marchante — development commands. See DEPLOY.md for the first deployment.
-.PHONY: dev db backend frontend test test-backend test-frontend install migrate build deploy
+.PHONY: dev db backend frontend test test-backend test-frontend e2e e2e-db install migrate build deploy
 
 BACKEND := cd backend &&
 FRONTEND := cd frontend &&
@@ -34,6 +34,19 @@ test-backend: db
 
 test-frontend:
 	$(FRONTEND) npm test
+
+# End-to-end: real backend + built frontend + local pey stub, in Chromium.
+# Screenshots and the QR page PDF land in frontend/e2e-artifacts/ (git-ignored).
+e2e: e2e-db
+	$(FRONTEND) npm run build
+	$(FRONTEND) npx playwright test
+
+# The e2e database is created on a fresh volume by scripts/init-test-db.sql;
+# this also creates it on a volume made before it existed.
+e2e-db: db
+	@docker compose exec -T db psql -U marchante -d postgres -tAc \
+	  "SELECT 1 FROM pg_database WHERE datname = 'marchante_e2e'" | grep -q 1 \
+	  || docker compose exec -T db createdb -U marchante marchante_e2e
 
 build:
 	$(FRONTEND) npm run build
