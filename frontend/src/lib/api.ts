@@ -36,6 +36,9 @@ export interface AdminStall {
   public_id: string;
   name: string;
   account_holder_name: string | null;
+  /** Origin-free paths: the admin screen links them on its own origin. */
+  qr_path: string;
+  caja_path: string;
   qr_url: string;
   caja_url: string;
   created_at: string;

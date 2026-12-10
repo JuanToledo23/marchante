@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api, type AdminStall } from "../lib/api";
 
 const TOKEN_KEY = "marchante.adminToken";
+const GENERIC_ERROR = "Algo salió mal. Intenta de nuevo.";
 
-function readToken(): string {
+function readStoredToken(): string {
   try {
     return sessionStorage.getItem(TOKEN_KEY) ?? "";
   } catch {
@@ -11,111 +12,198 @@ function readToken(): string {
   }
 }
 
+function storeToken(value: string): void {
+  try {
+    if (value) sessionStorage.setItem(TOKEN_KEY, value);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* private mode: the token then lives in memory only */
+  }
+}
+
+function errorText(err: unknown): string {
+  return err instanceof ApiError ? err.message : GENERIC_ERROR;
+}
+
+type Notice = { kind: "error" | "ok"; text: string } | null;
+
+/**
+ * Two steps, one primary action each: first the admin token ("Entrar"), checked
+ * once against the API; then the "Nuevo puesto" form and the list of stalls.
+ */
 export default function AdminPage() {
-  const [token, setToken] = useState(readToken);
+  const [token, setToken] = useState("");
+  const [tokenInput, setTokenInput] = useState(readStoredToken);
   const [stalls, setStalls] = useState<AdminStall[] | null>(null);
-  const [name, setName] = useState("");
-  const [holder, setHolder] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const checkedStoredToken = useRef(false);
 
   useEffect(() => {
-    document.title = "Admin · Marchante";
-  }, []);
+    document.title = "Administración · Marchante";
+    // A token kept from earlier in this browser session is verified once on open.
+    if (checkedStoredToken.current) return;
+    checkedStoredToken.current = true;
+    const stored = readStoredToken();
+    if (stored) void signIn(stored);
+  });
 
-  const load = useCallback(async (adminToken: string) => {
-    if (!adminToken) return setStalls(null);
+  async function signIn(candidate: string) {
+    setChecking(true);
+    setNotice(null);
     try {
-      setStalls(await api.listStalls(adminToken));
+      const list = await api.listStalls(candidate);
+      setToken(candidate);
+      setStalls(list);
+      storeToken(candidate);
     } catch (err) {
-      setStalls(null);
-      setMessage({ kind: "error", text: err instanceof ApiError ? err.message : "Algo salió mal." });
-    }
-  }, []);
-
-  useEffect(() => {
-    void load(token);
-  }, [load, token]);
-
-  function saveToken(value: string) {
-    setToken(value);
-    setMessage(null);
-    try {
-      sessionStorage.setItem(TOKEN_KEY, value);
-    } catch {
-      /* private mode: keep it in memory only */
+      if (err instanceof ApiError && err.status === 401) storeToken("");
+      setNotice({ kind: "error", text: errorText(err) });
+    } finally {
+      setChecking(false);
     }
   }
 
-  async function create(event: FormEvent) {
+  function signOut(text?: string) {
+    storeToken("");
+    setToken("");
+    setStalls(null);
+    setTokenInput("");
+    setNotice(text ? { kind: "error", text } : null);
+  }
+
+  if (!token) {
+    return (
+      <main className="screen admin">
+        <p className="eyebrow">Marchante</p>
+        <h1>Administración</h1>
+        <form
+          className="card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (tokenInput.trim() && !checking) void signIn(tokenInput.trim());
+          }}
+        >
+          <label className="field">
+            <span>Token de administrador</span>
+            <input
+              type="password"
+              name="admin-token"
+              autoComplete="current-password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+            />
+          </label>
+          <button className="primary" type="submit" disabled={!tokenInput.trim() || checking}>
+            {checking ? "Verificando…" : "Entrar"}
+          </button>
+        </form>
+        <NoticeLine notice={notice} />
+      </main>
+    );
+  }
+
+  return (
+    <main className="screen admin">
+      <p className="eyebrow">Marchante</p>
+      <h1>Puestos</h1>
+      <NewStallForm
+        token={token}
+        onCreated={(stall) => {
+          setStalls((current) => [stall, ...(current ?? []).filter((s) => s.public_id !== stall.public_id)]);
+          setNotice({ kind: "ok", text: `Listo: se creó «${stall.name}». Abre su Caja en el celular del puesto.` });
+        }}
+        onError={(err) => {
+          if (err instanceof ApiError && err.status === 401) signOut(err.message);
+          else setNotice({ kind: "error", text: errorText(err) });
+        }}
+        onStart={() => setNotice(null)}
+      />
+      <NoticeLine notice={notice} />
+      <StallList stalls={stalls ?? []} highlight={notice?.kind === "ok" ? stalls?.[0]?.public_id : undefined} />
+      <button type="button" className="link-button" onClick={() => signOut()}>
+        Cambiar token
+      </button>
+    </main>
+  );
+}
+
+function NoticeLine({ notice }: { notice: Notice }) {
+  // Always mounted, so screen readers announce changes to it.
+  return (
+    <div role={notice?.kind === "error" ? "alert" : "status"} aria-live="polite">
+      {notice && <p className={`notice ${notice.kind}`}>{notice.text}</p>}
+    </div>
+  );
+}
+
+function NewStallForm(props: {
+  token: string;
+  onCreated: (stall: AdminStall) => void;
+  onError: (err: unknown) => void;
+  onStart: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [holder, setHolder] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
-    setMessage(null);
+    props.onStart();
     try {
-      const stall = await api.createStall(token, name.trim(), holder.trim());
+      const stall = await api.createStall(props.token, name.trim(), holder.trim());
       setName("");
       setHolder("");
-      setMessage({ kind: "ok", text: `Listo: se creó «${stall.name}».` });
-      await load(token);
+      props.onCreated(stall);
     } catch (err) {
-      setMessage({ kind: "error", text: err instanceof ApiError ? err.message : "Algo salió mal." });
+      props.onError(err);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <main className="screen admin">
-      <h1>Puestos</h1>
-
+    <form onSubmit={submit} className="card" aria-busy={busy}>
+      <h2>Nuevo puesto</h2>
       <label className="field">
-        <span>Token de administrador</span>
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={(e) => saveToken(e.target.value)}
-        />
+        <span>Nombre del puesto</span>
+        <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
+      <label className="field">
+        <span>Nombre del titular de la cuenta (opcional)</span>
+        <input maxLength={120} value={holder} onChange={(e) => setHolder(e.target.value)} />
+      </label>
+      <button className="primary" type="submit" disabled={!name.trim() || busy}>
+        {busy ? "Creando QR…" : "Crear puesto"}
+      </button>
+    </form>
+  );
+}
 
-      <form onSubmit={create} className="card">
-        <h2>Nuevo puesto</h2>
-        <label className="field">
-          <span>Nombre del puesto</span>
-          <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Nombre del titular de la cuenta (opcional)</span>
-          <input maxLength={120} value={holder} onChange={(e) => setHolder(e.target.value)} />
-        </label>
-        <button className="primary" type="submit" disabled={!token || !name.trim() || busy}>
-          {busy ? "Creando…" : "Crear puesto"}
-        </button>
-      </form>
-
-      {message && (
-        <p className={message.kind === "error" ? "error" : "ok"} role="status">
-          {message.text}
-        </p>
-      )}
-
-      {stalls && stalls.length > 0 && (
-        <ul className="stall-list">
-          {stalls.map((s) => (
-            <li key={s.public_id} className="card">
-              <strong>{s.name}</strong>
-              <a href={s.qr_url} target="_blank" rel="noreferrer">
-                Página del QR
-              </a>
-              <a href={s.caja_url} target="_blank" rel="noreferrer">
-                Caja (privado)
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-      {stalls && stalls.length === 0 && <p className="hint">Todavía no hay puestos.</p>}
-    </main>
+function StallList({ stalls, highlight }: { stalls: AdminStall[]; highlight?: string }) {
+  if (stalls.length === 0) return <p className="hint">Todavía no hay puestos.</p>;
+  return (
+    <section aria-labelledby="stalls-title">
+      <h2 id="stalls-title" className="eyebrow">
+        Puestos creados
+      </h2>
+      <ul className="stall-list">
+        {stalls.map((s) => (
+          <li key={s.public_id} className={`card${s.public_id === highlight ? " new" : ""}`}>
+            <strong>{s.name}</strong>
+            {/* Relative links: they follow the host and port this page is open on. */}
+            <a href={s.qr_path} target="_blank" rel="noreferrer">
+              Página del QR
+            </a>
+            <a href={s.caja_path} target="_blank" rel="noreferrer">
+              Caja (privado)
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

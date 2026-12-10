@@ -27,6 +27,9 @@ async def test_create_stall_success(client):
     assert data["qr_url"] == f"https://marchante.test/qr/{data['public_id']}"
     assert data["caja_url"].startswith("https://marchante.test/caja/")
     assert len(data["caja_url"].rsplit("/", 1)[1]) >= 22  # 128-bit token
+    # Origin-free paths, so the admin screen links work on any host and port.
+    assert data["qr_path"] == f"/qr/{data['public_id']}"
+    assert data["caja_url"] == "https://marchante.test" + data["caja_path"]
 
     assert route.call_count == 1
     request = route.calls[0].request

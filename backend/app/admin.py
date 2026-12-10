@@ -47,13 +47,22 @@ def num_ref_from_sequence(value: int) -> str:
 
 
 def stall_out(stall: Stall) -> dict[str, Any]:
+    """Absolute URLs (from APP_BASE_URL) for sharing, plus the bare paths.
+
+    The admin screen builds its links from the paths and its own origin, so the
+    links work on whatever host and port the admin is open on (dev, e2e, Fly).
+    """
     base = get_settings().app_base_url.rstrip("/")
+    qr_path = f"/qr/{stall.public_id}"
+    caja_path = f"/caja/{stall.caja_token}"
     return {
         "public_id": stall.public_id,
         "name": stall.name,
         "account_holder_name": stall.account_holder_name,
-        "qr_url": f"{base}/qr/{stall.public_id}",
-        "caja_url": f"{base}/caja/{stall.caja_token}",
+        "qr_path": qr_path,
+        "caja_path": caja_path,
+        "qr_url": base + qr_path,
+        "caja_url": base + caja_path,
         "created_at": iso(stall.created_at),
     }
 
