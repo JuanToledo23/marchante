@@ -28,6 +28,7 @@ COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
 COPY scripts/investigate_pey.py ./scripts/investigate_pey.py
+COPY scripts/audit_tracking_keys.py ./scripts/audit_tracking_keys.py
 COPY --from=frontend /frontend/dist ./static
 USER app
 EXPOSE 8080
