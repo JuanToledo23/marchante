@@ -1,3 +1,4 @@
+import type { PilonSettings } from "./pilon";
 import type { PaymentEvent } from "./types";
 
 export class ApiError extends Error {
@@ -39,8 +40,10 @@ export interface AdminStall {
   /** Origin-free paths: the admin screen links them on its own origin. */
   qr_path: string;
   caja_path: string;
+  owner_path: string;
   qr_url: string;
   caja_url: string;
+  owner_url: string;
   created_at: string;
 }
 
@@ -51,7 +54,19 @@ export interface CajaPayments {
   server_now: string;
 }
 
+export interface OwnerStall {
+  name: string;
+  pilon: PilonSettings;
+}
+
 export const api = {
+  ownerStall: (ownerToken: string) => request<OwnerStall>(`/api/owner/${encodeURIComponent(ownerToken)}`),
+  savePilon: (ownerToken: string, settings: PilonSettings) =>
+    request<PilonSettings>(`/api/owner/${encodeURIComponent(ownerToken)}/pilon`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    }),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
   cajaStall: (token: string) => request<{ name: string }>(`/api/caja/${encodeURIComponent(token)}`),
   cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),

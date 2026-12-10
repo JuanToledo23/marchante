@@ -10,27 +10,30 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, stalls, webhooks
+from app import admin, owner, stalls, webhooks
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-_CAJA_TOKEN_IN_PATH = re.compile(r"(/caja/)[^/?\s\"]+")
+# Private links: the Caja token (a stall's payments) and the owner token (its
+# pilón rule, ADR-13). Pages live at /caja/… and /dueno/…, their APIs at
+# /api/caja/… and /api/owner/….
+_PRIVATE_TOKEN_IN_PATH = re.compile(r"(/(?:caja|dueno|owner)/)[^/?\s\"]+")
 
 
-class MaskCajaToken(logging.Filter):
-    """The Caja token is the only key to a stall's payments: keep it out of access logs."""
+class MaskPrivateTokens(logging.Filter):
+    """Keep the Caja and owner tokens out of access logs (`fly logs`)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
-                _CAJA_TOKEN_IN_PATH.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
+                _PRIVATE_TOKEN_IN_PATH.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
             )
         return True
 
 
-logging.getLogger("uvicorn.access").addFilter(MaskCajaToken())
+logging.getLogger("uvicorn.access").addFilter(MaskPrivateTokens())
 
 
 @asynccontextmanager
@@ -44,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(webhooks.router)
     app.include_router(admin.router)
     app.include_router(stalls.router)
+    app.include_router(owner.router)
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

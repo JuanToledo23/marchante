@@ -201,6 +201,9 @@ function StallList({ stalls, highlight }: { stalls: AdminStall[]; highlight?: st
             <a href={s.caja_path} target="_blank" rel="noreferrer">
               Caja (privado)
             </a>
+            <a href={s.owner_path} target="_blank" rel="noreferrer">
+              Dueño (privado)
+            </a>
           </li>
         ))}
       </ul>
