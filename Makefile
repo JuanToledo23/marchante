@@ -51,5 +51,7 @@ e2e-db: db
 build:
 	$(FRONTEND) npm run build
 
+# --ha=false: one machine only. Live delivery and payment recovery run in this
+# single process (fly.toml, DEPLOY.md); Fly's default would create two machines.
 deploy:
-	fly deploy
+	fly deploy --ha=false

@@ -1,8 +1,9 @@
-# Fly.io configuration for Marchante (stage 1).
+# Fly.io configuration for Marchante.
 #
 # SINGLE MACHINE ONLY: live payment delivery to Caja pages uses an in-process
 # broadcaster (ADR-8). With two machines a webhook handled by one would not reach
-# Caja pages connected to the other. Do not `fly scale count` above 1.
+# Caja pages connected to the other, and both would run payment recovery. Do not
+# `fly scale count` above 1; `make deploy` passes --ha=false for the same reason.
 #
 # `app` and `primary_region` are filled in by `fly launch` (see DEPLOY.md).
 
@@ -18,6 +19,8 @@ primary_region = "dfw"
 
 [env]
   PEY_API_BASE = "https://api.pey.mx"
+  # Payment recovery: seconds between passes over pey's QR transactions (0 disables).
+  RECONCILE_INTERVAL_SECONDS = "300"
 
 [http_service]
   internal_port = 8080

@@ -4,7 +4,19 @@ First deployment, step by step. After that, updating the demo is a single
 command: `make deploy`.
 
 The app runs on **one machine** that is always on (`fly.toml`). Live payment
-delivery uses an in-process broadcaster, so never scale above one machine.
+delivery uses an in-process broadcaster and payment recovery runs inside the
+same process, so never scale above one machine.
+
+> **Why `make deploy` is `fly deploy --ha=false`.** On the first real deploy,
+> plain `fly deploy` created **two** machines (Fly's default for high
+> availability). With two machines a webhook handled by one never reaches a
+> Caja connected to the other, and both would run payment recovery.
+> `--ha=false` keeps exactly one. If two ever exist, run
+> `fly scale count 1 -a marchante`.
+
+**Terminal hygiene (learned on the first deploy).** Some commands print
+secrets. Never share their output, and run `clear` before copying anything
+from the terminal into a chat or a document.
 
 Expected monthly cost (Fly pricing page, checked 2026-12-09):
 
@@ -59,6 +71,13 @@ fly launch --no-deploy --copy-config --org juantoledo --region dfw --name marcha
 - If `fly launch` offers to create a Postgres database or a Redis instance,
   answer **No**. Postgres is created in step 3.
 - If it offers to tweak settings, answer **No**. `fly.toml` is already complete.
+- `fly launch` **rewrites `fly.toml` and strips its comments**. Restore the
+  versioned file right after it finishes. If it chose a different app name,
+  edit only the `app = "..."` line after restoring:
+
+  ```bash
+  git checkout fly.toml
+  ```
 
 ## 3. Create Postgres and attach it
 
@@ -71,15 +90,22 @@ fly mpg attach <CLUSTER_ID> -a marchante    # sets the DATABASE_URL secret on th
 `fly mpg attach` stores `DATABASE_URL` as an app secret. The app converts
 `postgres://…` to the asyncpg driver by itself.
 
+> **`fly mpg create` and `fly mpg attach` print a connection string that
+> contains the database password.** Do not share that output with anyone or
+> paste it anywhere. Run `clear` when they finish.
+
 ## 4. Set the secrets
 
 Generate the two app secrets and store them in your password manager first.
-**Never rotate `PAYER_FINGERPRINT_PEPPER`.** Changing it breaks the stage 2
-loyalty counts.
+**Never rotate `PAYER_FINGERPRINT_PEPPER`.** Changing it makes every customer
+look new and breaks the pilón counts.
+
+Generate each one straight into the clipboard, so it never appears on screen,
+and paste it into your password manager before generating the next:
 
 ```bash
-openssl rand -hex 24   # -> ADMIN_TOKEN
-openssl rand -hex 32   # -> PAYER_FINGERPRINT_PEPPER
+openssl rand -hex 24 | pbcopy   # -> ADMIN_TOKEN (paste it into your password manager)
+openssl rand -hex 32 | pbcopy   # -> PAYER_FINGERPRINT_PEPPER (same)
 ```
 
 Then set them, together with your pey key and the public URL. Typing the
@@ -108,7 +134,7 @@ Expected: `ADMIN_TOKEN`, `APP_BASE_URL`, `DATABASE_URL`, `PAYER_FINGERPRINT_PEPP
 ## 5. Deploy
 
 ```bash
-make deploy          # = fly deploy
+make deploy          # = fly deploy --ha=false
 ```
 
 The deploy builds the image (frontend and API), runs `alembic upgrade head` as
@@ -143,10 +169,18 @@ You are ready for `RUNBOOK_first_real_payment.md`.
 make deploy
 ```
 
+Each deploy runs pending migrations first (`release_command`). Stage 2's
+migration (`0002`) only adds columns and a table; existing stalls get their
+owner link and the default pilón rule (every 5 purchases).
+
+`RECONCILE_INTERVAL_SECONDS` (payment recovery, default 300 seconds) is a
+plain setting in `fly.toml` `[env]`, not a secret. `0` turns recovery off.
+
 ## Useful commands
 
 ```bash
 fly logs -a marchante                 # live logs (no payer data is ever logged)
+fly ssh console -a marchante -C "/venv/bin/python /app/scripts/audit_tracking_keys.py"
 fly ssh console -a marchante          # shell on the machine
 fly secrets list -a marchante
 fly scale count 1 -a marchante        # if anything ever created a second machine

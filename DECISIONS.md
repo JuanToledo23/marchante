@@ -10,7 +10,9 @@ Source: docs.pey.mx pages read on 2026-12-09 (`/en/docs/api/codi-api/`,
 `/en/docs/webhooks/introduction/`, `/en/docs/webhooks/codi/qr/`,
 `/en/docs/types/transaction-object/`, `/en/docs/api/get-co-di-qr-transactions/`,
 `/openapi.json`). The docs win; the code follows them, and the parser still
-accepts the spec's alternatives because no real payload has been seen yet.
+accepts the spec's alternatives because no real payload had been seen yet.
+(Stage 2 update: three real payments on 2026-12-10 confirmed the documented
+shape; see SPEC 02 section 4 and section E below.)
 
 | # | SPEC 01 §6 says | docs.pey.mx says | What the code does |
 |---|---|---|---|
@@ -177,6 +179,13 @@ accepts the spec's alternatives because no real payload has been seen yet.
 
 ## C. Not verified (needs the first real payment)
 
+> Stage 2 update (2026-12-10): the first real payments answered most of this
+> section. Webhook body, header names and bank code format (5-digit integer,
+> `40072`) are confirmed; `codiQrId` equals the `id` of `POST /codi/qr` (the
+> payments matched their stall by QR id); `GET /transaction/codi/qr/{id}`
+> lists one item per payment. Still unknown: pey's retry policy and timeout,
+> and real-device speech. See section E.
+
 - The real webhook body, headers and bank-code format: `INVESTIGATION_pey_payloads.md`
   will document them.
 - Whether the `codiQrId` in the webhook equals the `id` returned by
@@ -280,3 +289,240 @@ accepts the spec's alternatives because no real payload has been seen yet.
   (>= 8.9:1), solid red banner, thicker borders, focus outline, disabled buttons
   with readable text, every link and button at least 48 px tall.
 
+
+---
+
+# DECISIONS — Stage 2 (Marchante pilón)
+
+Choices made where SPEC 02 was silent or ambiguous, every difference found
+against pey's documentation, the tracking key answer, and ADR-10 to ADR-13.
+
+## E. Stage 2
+
+### E.1 Decisions recorded by the spec (ADR-10 to ADR-13)
+
+- **ADR-10, reconciliation as a safety net.** `GET /transaction/codi/qr/{id}`
+  lists every payment of a QR (confirmed with a QR paid three times), so lost
+  webhooks can be recovered. The signed webhook stays the primary, low-latency
+  path; recovery's trust anchor is an authenticated TLS call to pey with our
+  API key. Amends ADR-3.
+- **ADR-11, per-payer row with an atomic upsert.** `payer_stall_stats` holds
+  one row per payer fingerprint per stall. `INSERT … ON CONFLICT … DO UPDATE …
+  RETURNING` takes the row lock, so counting is correct under concurrency
+  without scanning payments, and stage 3 gets new/returning numbers from
+  `payments_total`.
+- **ADR-12, snapshot on the payment.** `pilon_position`, `pilon_every` and
+  `pilon_reward` are stored when the payment is inserted, so replays, "Repetir
+  último" and later rule changes never change what was announced.
+- **ADR-13, a private owner link instead of accounts.** `/dueno/{owner_token}`
+  (128 random bits). Whoever has the link can change the rule, so it is shown
+  only in `/admin` and masked in access logs like the Caja token.
+
+### E.2 pey documentation (read 2026-12-10)
+
+Sources: `https://docs.pey.mx/openapi.json` (path `/transaction/codi/qr/{id}`,
+read directly) and `https://docs.pey.mx/en/docs/api/get-co-di-qr-transactions/`.
+
+| # | SPEC 02 §4 says | docs.pey.mx says | What the code does |
+|---|---|---|---|
+| E1 | Pagination parameter, page size and order unknown | Optional query parameter **`nextToken`**; **20 per page**; items **newest first** (the schema's own words for `items`: "Up to 20 transactions of the CoDi QR, newest first"); `nextToken` is null on the last page | Follows `nextToken` (see E21 for when it stops) |
+| E2 | Rate limits unknown | No numeric limit. HTTP 429 `CALL_LIMIT_REACHED`, "API call limit reached for the current period". No `Retry-After` | On 429 the whole pass stops (the quota is per API key) and recovery waits `interval × 2ⁿ`, at most one hour |
+| E3 | Retry policy unknown | Still not documented | Unchanged: the webhook returns 500 on unexpected errors so a retry can succeed; recovery covers retries that never come |
+| E4 | (not mentioned) | A QR that does not exist or belongs to another API key returns 404 | Treated like any failure: logged, the stall backs off |
+| E5 | Items have the transaction fields | Items may also carry `applicationFee` and `amountBreakdown.tip`/`fee` | The stored amount is `amount`, the same field the webhook uses |
+
+### E.3 Tracking key: does it contain the payer CLABE?
+
+The investigation report shows every tracking key as `3843CODI[redacted]`.
+Reading the code that produced it:
+
+- `scripts/investigate_pey.py` redacts pey's responses with `redact(body)`,
+  **without** the payer CLABE. The only rule that can fire on a tracking key
+  there is the pattern `(?<!\d)\d{18}(?!\d)`: any standalone run of exactly 18
+  digits. The stored webhook payloads were redacted with `redact(body, clabe)`,
+  which also replaces the CLABE itself, and show the same result.
+- So a real tracking key is `3843CODI` followed by **exactly 18 digits**, and
+  the redaction was **pattern-based**: it cut an 18-digit run because it
+  *looks* like a CLABE. The report cannot tell whether those 18 digits *are*
+  the payer's CLABE. Nothing in pey's docs describes the tracking key format.
+
+**Answer: undetermined from the evidence available, and the system no longer
+depends on it.** `payments.tracking_key` was stored by stage 1 exactly as
+received (it was never redacted), so production may hold CLABEs there today.
+`scripts/audit_tracking_keys.py` settles it on the real data without exposing
+anything: it slides an 18-digit window over each stored key and compares the
+window's fingerprint with the row's `payer_fingerprint`, printing only counts;
+`--fix` redacts the matches. `RUNBOOK_pilon_real_test.md` step 7 runs it.
+From stage 2 on, both the webhook and recovery replace the payer CLABE digits
+in the tracking key with `[redacted]` before storing it.
+
+### E.4 Choices not specified by SPEC 02
+
+**Data model and counting**
+
+- **E6. Order inside the payment transaction:** insert the payment (`ON
+  CONFLICT (pey_transaction_id) DO NOTHING`), and only if it was inserted,
+  upsert the stats row (lock), apply the rule, and write the snapshot onto the
+  payment. A duplicate therefore changes nothing in `payer_stall_stats`.
+  Positions follow the order in which transactions take the row lock.
+- **E7. `first_paid_at` and `last_paid_at` use `coalesce(paid_at,
+  received_at)`**, with `LEAST`/`GREATEST` on conflict, because a recovered
+  payment can be older than the last one seen. The migration backfills them
+  the same way.
+- **E8. A recovered payment is counted when it is stored,** like any other
+  payment, even if it was paid before a newer purchase of the same customer.
+  The alternative (re-numbering) would rewrite snapshots, which ADR-12 forbids.
+  This includes a stage 1 payment whose webhook was lost: the first recovery
+  pass after deploy stores it and counts it. With three real payments so far,
+  all received by webhook, this is not expected to happen; skipping such
+  payments would need a cut-off date and was judged not worth the rule.
+- **E9. Migration 0002:** each existing stall gets its own
+  `secrets.token_urlsafe(16)` owner token, generated in Python (no `pgcrypto`
+  needed). Constraint names are explicit (`uq_stalls_owner_token`,
+  `ck_stalls_pilon_every`, `ck_stalls_pilon_min_centavos`,
+  `ck_payments_source`). The downgrade restores `NOT NULL` on
+  `payments.webhook_event_id` only when no recovered payment exists; otherwise
+  it leaves the column nullable instead of deleting real payments (stage 1
+  code reads such rows without trouble).
+- **E10. The database enforces structure** (`pilon_every BETWEEN 2 AND 20`,
+  `pilon_min_centavos > 0`, `source IN (…)`); the owner API enforces the full
+  UI ranges (E15).
+
+**Announcement and Caja**
+
+- **E11. A single sentence keeps stage 1's text exactly**, without a final
+  period ("Recibiste un peso, de BBVA"); a second sentence is joined with
+  ". " and ends with a period ("Recibiste un peso, de BBVA. Lleva una de
+  cinco."). The spec's table shows a final period in every row; it is not
+  spoken, and keeping stage 1's strings avoids changing what was already
+  verified on a real phone.
+- **E12. Reward chime:** three rising notes G5–C6–G6, the last one held,
+  louder than the payment chime (gain 0.7 vs 0.5), about 1.1 s. The payment
+  chime keeps its stage 1 notes and 480 ms.
+- **E13. `say_progress` on events** is read with the payment for live events
+  (same transaction), per replay page for SSE replays, and per request for
+  `/payments`.
+- **E14. The age rule's reference is chosen by the server and sent as
+  `age_reference_at`** in every payment event and in the payments list:
+  `received_at` for a webhook payment, `coalesce(paid_at, received_at)` for a
+  recovered one. The page applies one rule, `server_now - age_reference_at <=
+  120 s`, without knowing the source, and shows that same moment as the
+  payment's time. Reason: the measured skew between pey's `datePaid` and our
+  clock on the three real payments was 2 to 3 seconds, but the Caja's voice
+  must not depend on a third party's clock; a webhook payment is fresh when we
+  receive it, whatever pey's clock says. A recovered payment has no receipt
+  moment of its own that means anything, so it uses pey's payment time. The
+  120-second constant is unchanged. "Today's list" selects payments paid
+  today (`coalesce(paid_at, received_at)`), so a payment recovered after
+  midnight but paid yesterday is not one of today's.
+- **E14b. The last-payment card and the reward banner follow live payments.**
+  A late payment (listed with "Llegó sin conexión", for example a recovered
+  one) goes into the list but does not replace the card, so it cannot wipe a
+  banner meant for the customer in front of the stall; the card shows a late
+  payment only when nothing else is there, with "Le tocaba pilón" if it was a
+  reward. The banner appears only for a reward that arrived while the page was
+  open: after a reload, a reward from earlier keeps its "Pilón" mark in the
+  list but gets no banner, so it is not handed to whoever is standing there.
+- **E14c. A reward above N shows as N of N.** When the owner lowers N
+  mid-cycle (4 counted, N from 5 to 3), the next payment is stored at position
+  5 with N = 3; the card shows "3 de 3" and three filled markers instead of "5
+  de 3". The snapshot itself is not changed.
+- **E15. Markers:** filled versus outlined circles (shape, not only color),
+  with "{k} de {N}" under them; above 10 only the text. List rows show
+  "{k}/{N}"; a reward row shows a gift icon with "Pilón" (or "Le tocaba
+  pilón") on a dark pill.
+
+**Owner page and API**
+
+- **E16. `PUT /api/owner/{token}/pilon` replaces the whole rule:** all four
+  fields required, strict types (`"5"` or `1` for a boolean are rejected),
+  extra fields rejected. `min_centavos` is null or a multiple of 1,000 between
+  1,000 and 100,000 (10 to 1,000 pesos in steps of 10). Errors use FastAPI's
+  standard 422 body; the page shows its own Spanish message.
+- **E17. Saving:** one request at a time; the latest change wins (an
+  intermediate value is skipped while a save is in flight). On failure every
+  control returns to the last value the server confirmed, and "Reintentar"
+  re-sends the latest intended change. The status line ("Guardando…", "✓
+  Guardado", or the error with "Reintentar") sticks to the bottom of the
+  screen, so it is visible next to whichever control was tapped.
+- **E18. Only "Cada cuántas compras" is disabled when the pilón is off,** as
+  the spec says; the other toggles stay usable so the owner can prepare the
+  rule. Turning "Compra mínima" on always starts at 50 pesos.
+- **E18b. Save errors say why in plain words:** no connection ("Revisa el
+  internet del celular"), a link that no longer exists ("Este enlace ya no
+  sirve…"), or anything else ("Intenta otra vez").
+- **E19. Toggles are buttons with `role="switch"`,** showing "Sí"/"No" and a
+  knob position, not only a color. "Escuchar ejemplo" is an outlined
+  secondary button: the owner page's purpose is the rule itself, so in its
+  normal state it has no primary action; "Reintentar" is the primary action
+  when something fails.
+- **E20. "Escuchar ejemplo"** uses no bank name; when a 187-peso purchase
+  would not count (pilón off, or a minimum above 187 pesos) it says only the
+  amount, once: that is exactly what the Caja would say for that sample, and
+  the spec fixes the sample at 187 pesos. A silent utterance from the tap (`primeSpeech`) unlocks speech
+  on iOS before the first chime.
+
+**Payment recovery**
+
+- **E21. Paging:** a stall's first complete read after each start reads every
+  page. Later passes stop at the first page that has nothing new **and** whose
+  newest `datePaid` is older than the start of the previous complete read of
+  that stall, minus a 10-minute margin for clock skew. Pages are newest first,
+  so everything after that page was checked then. Stopping at "nothing new"
+  alone would miss a lost payment pushed to page 2 by twenty newer ones that
+  did arrive by webhook (tested). A stall that failed or was skipped stays
+  "never read" until it succeeds. At most 50 pages per stall per pass. Reading
+  every page every 5 minutes would grow with each QR's history and spend pey's
+  call quota for nothing.
+- **E22. Timing:** first pass `min(10 s, interval)` after startup; stalls are
+  read one after another with a 15 s request timeout. A failing stall waits
+  `interval × 2^failures` (at most one hour) before its next attempt, so one
+  failure always skips at least the next pass. A failed pass never stops the
+  loop.
+- **E23. Recovered payments:** `source = 'reconciliation'`, no webhook event,
+  `received_at` = insertion time, `paid_at` = pey's `datePaid`. Only
+  `status == "PAID"` items are considered. An item without an id, amount or
+  CLABE is skipped; it is logged once per process, by count only (a pey
+  transaction id can be used to look the payer up at pey), and it does not
+  count as "new", so it does not keep later passes paging.
+- **E23b. A webhook without `transactionId` goes to `needs_review`.** Nothing
+  else makes such a payment unique (`ON CONFLICT` ignores NULL), so recovery
+  could store and announce it a second time. Every real payload carries one.
+- **E24. Logs:** one line per stall that recovered something ("stall 3
+  recovered 1 payment(s)"), one per failure, and a pass summary at INFO only
+  when something was recovered or failed (DEBUG otherwise).
+- **E25. Disabled with `RECONCILE_INTERVAL_SECONDS=0`.** The backend tests set
+  it to 0 and run passes explicitly; the e2e stack sets 2 seconds.
+
+**Privacy**
+
+- **E26. The tracking key is parsed up to 4,096 characters, scrubbed, then cut
+  to 128.** Cutting first could split a CLABE and leave a fragment.
+- **E27. The access-log filter masks `/caja/`, `/dueno/` and `/owner/` path
+  segments** (renamed `MaskCajaToken` → `MaskPrivateTokens`).
+- **E28. `audit_tracking_keys.py`** "checked" counts payments that have a
+  tracking key; windows are 18 ASCII digits and cannot overlap. It runs in
+  batches of 500, one transaction per batch.
+
+**Independent review.** Before presenting, the stage 2 code was reviewed by a
+reviewer that did not write it. Its findings changed E14b, E14c, E18b,
+E21, E23 and E23b and added tests for each (reload without banner, recovered
+payment that keeps the banner, "3 de 3", the lost payment on page 2, a forced
+webhook/recovery race on the unique constraint, missing transaction id,
+today's list by `paid_at`).
+
+**Stage 1 code improved for stage 2 (each with a test)**
+
+- **E29. `alembic/env.py` keeps existing loggers enabled**
+  (`disable_existing_loggers=False`). Running migrations inside the test
+  session used to disable the app's loggers, so log assertions saw nothing
+  from `app.*`; `test_reconcile.py::test_recovery_logs_counts_only` and the
+  CLABE-in-logs test now really capture app logs. Production is unaffected
+  (migrations run in their own process).
+- **E30. The webhook's insert moved to `app/intake.py`,** shared with
+  recovery: same parser, same fingerprint, same unique constraint, same
+  counting. Covered by every webhook test plus `test_reconcile.py`.
+- **E31. Stage 1 e2e expectations now include the default pilón sentence**
+  ("… Lleva una de cinco."). The assertions are otherwise identical (exact
+  strings, same order). The acceptance check also asserts that Caja and owner
+  screens have no text input, and 56 px tap targets on the owner page.
