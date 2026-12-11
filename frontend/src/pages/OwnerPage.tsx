@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
+import { BarsIcon, GiftIcon } from "../components/Icons";
 import { ApiError, api } from "../lib/api";
+import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
   EVERY_MAX,
@@ -15,6 +17,7 @@ import {
 } from "../lib/pilon";
 import { browserSpeaker, primeSpeech, unlockAudio, warmUpVoices } from "../lib/speech";
 import NotFound from "./NotFound";
+import SalesSection from "./SalesSection";
 
 type Load =
   | { state: "loading" }
@@ -23,9 +26,10 @@ type Load =
   | { state: "notFound" };
 
 /**
- * The owner's door: /dueno/{owner_token}. One section today ("Pilón"); stage 3
- * adds the sales panel as another section. No text input and no save button:
- * every change is saved at once (SPEC 02 section 5.6).
+ * The owner's door: /dueno/{owner_token}. Two sections, switched by two large
+ * buttons fixed at the bottom: Ventas (the default, SPEC 03) and Pilón (the
+ * rule, SPEC 02 section 5.6). The section and the period live in the URL hash,
+ * so a reload stays in place. No text input anywhere.
  */
 export default function OwnerPage() {
   const { token = "" } = useParams();
@@ -76,7 +80,73 @@ export default function OwnerPage() {
   return <OwnerScreen token={token} name={load.name} initial={load.initial} />;
 }
 
+function useOwnerView(): [OwnerView, (view: OwnerView) => void] {
+  const [view, setView] = useState<OwnerView>(() => parseOwnerHash(window.location.hash));
+  useEffect(() => {
+    const onHash = () => setView(parseOwnerHash(window.location.hash));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    const hash = ownerHash(view);
+    // Replace, not push: the back button leaves the page instead of walking the taps.
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
+  }, [view]);
+  return [view, setView];
+}
+
 function OwnerScreen({ token, name, initial }: { token: string; name: string; initial: PilonSettings }) {
+  const [view, setView] = useOwnerView();
+  const show = (section: OwnerView["section"]) => {
+    setView({ ...view, section });
+    window.scrollTo(0, 0);
+  };
+  return (
+    <main className="screen owner owner-page">
+      <header>
+        <p className="eyebrow">Tu puesto</p>
+        <h1 className="stall-name">{name}</h1>
+      </header>
+
+      {/* Both stay mounted, so each keeps its state while the other is shown. */}
+      <div className="owner-section-wrap" hidden={view.section !== "ventas"}>
+        <SalesSection
+          token={token}
+          stallName={name}
+          period={view.period}
+          onPeriod={(period) => setView({ ...view, period })}
+          active={view.section === "ventas"}
+        />
+      </div>
+      <div className="owner-section-wrap" hidden={view.section !== "pilon"}>
+        <PilonSection token={token} initial={initial} />
+      </div>
+
+      <nav className="owner-nav" aria-label="Secciones">
+        <div className="owner-nav-inner">
+          <button
+            type="button"
+            className={view.section === "ventas" ? "nav-button selected" : "nav-button"}
+            aria-pressed={view.section === "ventas"}
+            onClick={() => show("ventas")}
+          >
+            <BarsIcon /> Ventas
+          </button>
+          <button
+            type="button"
+            className={view.section === "pilon" ? "nav-button selected" : "nav-button"}
+            aria-pressed={view.section === "pilon"}
+            onClick={() => show("pilon")}
+          >
+            <GiftIcon /> Pilón
+          </button>
+        </div>
+      </nav>
+    </main>
+  );
+}
+
+function PilonSection({ token, initial }: { token: string; initial: PilonSettings }) {
   const [state, setState] = useState<OwnerSettingsState>({
     saved: initial,
     shown: initial,
@@ -91,10 +161,7 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
   const change = (patch: Partial<PilonSettings>) => saver.change({ ...settings, ...patch });
 
   return (
-    <main className="screen owner">
-      <p className="eyebrow">Tu puesto</p>
-      <h1 className="stall-name">{name}</h1>
-
+    <>
       <section className="card owner-section" aria-labelledby="pilon-title">
         <h2 id="pilon-title">Pilón</h2>
 
@@ -139,7 +206,7 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
       </section>
 
       <SaveLine state={state} onRetry={() => saver.retry()} />
-    </main>
+    </>
   );
 }
 

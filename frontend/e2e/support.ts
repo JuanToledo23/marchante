@@ -55,6 +55,56 @@ export function insertPastPayment(
   );
 }
 
+/**
+ * Store a payment for the owner's numbers without broadcasting it (the owner
+ * page reads totals, not the live stream). `secondsAgo` is measured from the
+ * database clock.
+ */
+export function insertPayment(
+  publicId: string,
+  opts: { amountCentavos: number; secondsAgo: number; payer: string; reward?: boolean },
+): void {
+  sql(`
+    INSERT INTO payments (stall_id, amount_centavos, bank_code, bank_name, payer_fingerprint, received_at, paid_at, pilon_reward)
+    SELECT id, ${opts.amountCentavos}, '072', 'Banorte', '${opts.payer}',
+           now() - interval '${opts.secondsAgo} seconds', now() - interval '${opts.secondsAgo + 2} seconds', ${opts.reward ?? false}
+    FROM stalls WHERE public_id = '${publicId}'`);
+}
+
+const LOCAL = "America/Mexico_City";
+/** Local midnight of today / Monday of this week / day 1 / January 1, as timestamptz. */
+export const PERIOD_START = {
+  today: `date_trunc('day', now() AT TIME ZONE '${LOCAL}') AT TIME ZONE '${LOCAL}'`,
+  week: `date_trunc('week', now() AT TIME ZONE '${LOCAL}') AT TIME ZONE '${LOCAL}'`,
+  month: `date_trunc('month', now() AT TIME ZONE '${LOCAL}') AT TIME ZONE '${LOCAL}'`,
+  year: `date_trunc('year', now() AT TIME ZONE '${LOCAL}') AT TIME ZONE '${LOCAL}'`,
+} as const;
+
+/**
+ * Seed `count` realistic payments spread between `fromSql` and `toSql`
+ * (timestamptz SQL expressions): amounts of 35 to 435 pesos (some with
+ * centavos), `payers` different payers, a pilón every sixth payment.
+ */
+export function seedSpread(
+  publicId: string,
+  opts: { fromSql: string; toSql?: string; count: number; payers: number; payerPrefix?: string; salt?: number },
+): void {
+  const to = opts.toSql ?? "now() - interval '5 seconds'";
+  const prefix = opts.payerPrefix ?? "seed";
+  const salt = opts.salt ?? 0;
+  sql(`
+    INSERT INTO payments (stall_id, amount_centavos, bank_code, bank_name, payer_fingerprint, received_at, paid_at, pilon_reward)
+    SELECT s.id,
+           (35 + ((g + ${salt}) * 7919) % 400) * 100 + CASE WHEN g % 7 = 0 THEN 50 ELSE 0 END,
+           '072', 'Banorte',
+           '${prefix}-' || (((g + ${salt}) * 31) % ${opts.payers}),
+           t.at, t.at - interval '2 seconds', g % 6 = 0
+    FROM stalls s,
+         generate_series(1, ${opts.count}) g,
+         LATERAL (SELECT (${opts.fromSql}) + ((((g + ${salt}) * 104729) % 1000) / 1000.0) * ((${to}) - (${opts.fromSql})) AS at) t
+    WHERE s.public_id = '${publicId}'`);
+}
+
 export function countRows(table: string, where = "TRUE"): number {
   return Number(sql(`SELECT count(*) FROM ${table} WHERE ${where}`));
 }
@@ -246,6 +296,36 @@ export async function stubSpeech(page: Page): Promise<void> {
   });
 }
 
+/** Replace navigator.share with a recorder (the phone's share sheet). */
+export async function stubShare(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const shared: unknown[] = [];
+    (window as unknown as { __shared: unknown[] }).__shared = shared;
+    Object.defineProperty(navigator, "share", {
+      value: async (data: unknown) => {
+        shared.push(data);
+      },
+      configurable: true,
+    });
+  });
+}
+
+/**
+ * A browser without navigator.share; window.open is recorded instead of opening
+ * a tab. With `blocked`, it behaves like a pop-up blocker (returns null).
+ */
+export async function stubNoShare(page: Page, opts: { blocked?: boolean } = {}): Promise<void> {
+  await page.addInitScript((blocked) => {
+    const opened: string[] = [];
+    (window as unknown as { __opened: string[] }).__opened = opened;
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+    window.open = ((url: string) => {
+      opened.push(String(url));
+      return blocked ? null : ({ opener: window } as unknown as Window); // a tab that opened
+    }) as typeof window.open;
+  }, opts.blocked ?? false);
+}
+
 export async function spoken(page: Page): Promise<string[]> {
   return page.evaluate(() => [...(window as unknown as { __spoken: string[] }).__spoken]);
 }
@@ -257,7 +337,7 @@ export const VIEWPORTS = [
   { width: 1280, height: 800 },
 ] as const;
 
-/** Full-page screenshot at 360x740 and 1280x800, then back to the phone viewport. */
+/** Full-page screenshots at 360x740 and 1280x800, plus the phone's first screen; ends on the phone viewport. */
 export async function shoot(page: Page, name: string): Promise<void> {
   mkdirSync(SCREENS_DIR, { recursive: true });
   for (const vp of VIEWPORTS) {
@@ -265,6 +345,11 @@ export async function shoot(page: Page, name: string): Promise<void> {
     await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(SCREENS_DIR, `${name}--${vp.width}x${vp.height}.png`), fullPage: true });
   }
+  // What the phone shows first, without scrolling. A full-page shot draws
+  // position: fixed elements (the owner page's bottom buttons) mid-page.
+  await page.setViewportSize(VIEWPORTS[0]);
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: path.join(SCREENS_DIR, `${name}--${VIEWPORTS[0].width}x${VIEWPORTS[0].height}-first-screen.png`) });
   await page.setViewportSize(VIEWPORTS[0]);
 }
 

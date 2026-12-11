@@ -136,6 +136,12 @@ export function speak(text: string): Promise<void> {
   });
 }
 
+/** Stop whatever is being said now and drop what is queued in the browser. */
+export function stopSpeech(): void {
+  if (!speechAvailable()) return;
+  window.speechSynthesis.cancel();
+}
+
 /** Load voices early; on some browsers the list is empty until `voiceschanged`. */
 export function warmUpVoices(): void {
   if (!speechAvailable()) return;

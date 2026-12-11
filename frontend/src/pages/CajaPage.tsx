@@ -14,6 +14,7 @@ import { formatMoney, formatTime } from "../lib/format";
 import { isCounted, pilonFromEvent } from "../lib/pilon";
 import { browserSpeaker, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
 import type { PaymentEvent } from "../lib/types";
+import { GiftIcon } from "../components/Icons";
 import NotFound from "./NotFound";
 
 const LIST_MAX = 50;
@@ -349,16 +350,5 @@ function PilonListMark({ payment }: { payment: ListedPayment }) {
         {pilon.position} de {pilon.every}
       </span>
     </span>
-  );
-}
-
-function GiftIcon() {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" focusable="false">
-      <path
-        fill="currentColor"
-        d="M20 7h-2.2A3 3 0 0 0 12 3.8 3 3 0 0 0 6.2 7H4a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h.5v8a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-8h.5a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1Zm-5-2a1 1 0 1 1 0 2h-2V6a1 1 0 0 1 1-1Zm-6 0a1 1 0 0 1 1 1v1H9a1 1 0 0 1 0-2ZM5 9h6v1H5Zm1.5 3H11v7H6.5Zm11 7H13v-7h4.5ZM19 10h-6V9h6Z"
-      />
-    </svg>
   );
 }

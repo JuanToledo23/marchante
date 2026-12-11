@@ -1,4 +1,5 @@
 import type { PilonSettings } from "./pilon";
+import type { Period, Summary } from "./summary";
 import type { PaymentEvent } from "./types";
 
 export class ApiError extends Error {
@@ -67,6 +68,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(settings),
     }),
+  ownerSummary: (ownerToken: string, period: Period) =>
+    request<Summary>(`/api/owner/${encodeURIComponent(ownerToken)}/summary?period=${period}`),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
   cajaStall: (token: string) => request<{ name: string }>(`/api/caja/${encodeURIComponent(token)}`),
   cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),

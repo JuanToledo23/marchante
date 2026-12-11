@@ -8,6 +8,13 @@ const OWNER_TARGET = 56;
 const toggle = (page: Page, name: string) => page.getByRole("switch", { name });
 const stepper = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 
+/** The owner link opens on Ventas (SPEC 03); the pilón rule is one tap away. */
+async function openPilon(page: Page, ownerPath: string) {
+  await page.goto(ownerPath);
+  await page.getByRole("button", { name: "Pilón", exact: true }).click();
+  await expect(page).toHaveURL(/#pilon\/today$/);
+}
+
 async function expectSaved(page: Page) {
   await expect(page.locator(".save-line")).toHaveText("✓ Guardado");
 }
@@ -23,7 +30,7 @@ test("the owner page opens from the admin's 'Dueño (privado)' link", async ({ p
   expect(stall.ownerPath).toMatch(/^\/dueno\/[\w-]{22}$/);
   await shoot(page, "admin-with-owner-link");
 
-  await page.goto(stall.ownerPath);
+  await openPilon(page, stall.ownerPath);
   await expect(page.getByRole("heading", { name: "Pollería Doña Mari" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Pilón" })).toBeVisible();
   await expect(toggle(page, "Dar pilón")).toHaveAttribute("aria-checked", "true");
@@ -43,7 +50,7 @@ test("the owner page opens from the admin's 'Dueño (privado)' link", async ({ p
 
 test("stepper and toggles save at once and survive a reload", async ({ page, request }) => {
   const stall = await createStall(request, "Carnicería El Toro");
-  await page.goto(stall.ownerPath);
+  await openPilon(page, stall.ownerPath);
   const every = stepper(page, "Cada cuántas compras");
 
   await every.getByRole("button", { name: /^Menos/ }).click();
@@ -85,7 +92,7 @@ test("stepper and toggles save at once and survive a reload", async ({ page, req
 
 test("a failed save returns the control to its previous value and offers 'Reintentar'", async ({ page, request }) => {
   const stall = await createStall(request, "Fonda Lupita");
-  await page.goto(stall.ownerPath);
+  await openPilon(page, stall.ownerPath);
   await page.route("**/api/owner/*/pilon", (route) => route.abort("internetdisconnected"));
   const every = stepper(page, "Cada cuántas compras");
   await every.getByRole("button", { name: /^Más/ }).click();
@@ -105,7 +112,7 @@ test("a failed save returns the control to its previous value and offers 'Reinte
 test("'Escuchar ejemplo' speaks the sample with the current settings and creates nothing", async ({ page, request }) => {
   const stall = await createStall(request, "Jugos Mary");
   await stubSpeech(page);
-  await page.goto(stall.ownerPath);
+  await openPilon(page, stall.ownerPath);
   await page.getByRole("button", { name: "Escuchar ejemplo" }).click();
   await expect
     .poll(() => spoken(page))
