@@ -1,13 +1,12 @@
 """Admin API: create and list stalls. Protected by the X-Admin-Token header."""
 
-import hmac
 import logging
 import re
 import secrets
 import unicodedata
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +15,7 @@ from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
 from app.models import Stall, stall_numref_seq
+from app.security import admin_limiter, tokens_match
 from app.serializers import iso
 
 log = logging.getLogger(__name__)
@@ -25,12 +25,30 @@ NUM_REF_MAX = 9_999_999
 CONCEPT_MAX = 40
 
 
-def require_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+def client_ip(request: Request) -> str:
+    """The caller's address: Fly's `Fly-Client-IP` when present.
+
+    Fly's proxy sets this header on every request, overwriting what a client
+    sent, so behind Fly it is the real address. Anywhere else (local dev) a
+    client could forge it; the limiter only slows guessing of a 128-bit-strong
+    token, so that is acceptable. Many phones behind one carrier NAT share an
+    address: ten wrong tokens from that address lock it for ten minutes.
+    """
+    fly_ip = request.headers.get("fly-client-ip", "").strip()
+    if fly_ip:
+        return fly_ip
+    return request.client.host if request.client else "unknown"
+
+
+def require_admin(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
+    ip = client_ip(request)
+    if admin_limiter.blocked(ip):
+        raise HTTPException(status_code=429, detail="Demasiados intentos. Espera 10 minutos e intenta de nuevo.")
     expected = get_settings().admin_token
-    if not expected or not x_admin_token or not hmac.compare_digest(
-        x_admin_token.encode(), expected.encode()
-    ):
+    if not expected or not x_admin_token or not tokens_match(x_admin_token, expected):
+        admin_limiter.record_failure(ip)
         raise HTTPException(status_code=401, detail="Token de administrador inválido.")
+    admin_limiter.record_success(ip)
 
 
 def concept_for(name: str) -> str:

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { ADMIN_TOKEN } from "./env";
 import { createStall, expectMobileAcceptance, shoot, spoken, stubSpeech } from "./support";
 

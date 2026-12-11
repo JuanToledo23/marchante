@@ -1,0 +1,10 @@
+# Only the public page and the privacy notice are meant for search engines.
+# Private links (Caja, Dueño), the admin, the QR pages, the posters and the API
+# are also marked noindex on every response.
+User-agent: *
+Allow: /$
+Allow: /privacidad$
+Allow: /assets/
+Allow: /favicon.svg
+Allow: /icons/
+Disallow: /

@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Seconds between payment recovery passes against pey (SPEC 02 section 5.7).
     # 0 disables recovery.
     reconcile_interval_seconds: float = 300.0
+    # Optional demo stall for the public home page (SPEC 04 section 4.2). Both must
+    # be set and name the same stall, or the home page shows no demo.
+    demo_stall_public_id: str = ""
+    demo_caja_token: str = ""
 
     @property
     def async_database_url(self) -> str:

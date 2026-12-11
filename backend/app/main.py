@@ -5,15 +5,16 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, owner, stalls, summary, webhooks
+from app import admin, owner, public, stalls, summary, webhooks
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.reconcile import Reconciler
+from app.security import SecurityHeaders, is_noindex
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -36,6 +37,8 @@ class MaskPrivateTokens(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(MaskPrivateTokens())
 
+ROBOTS_META = '<meta name="robots" content="noindex, nofollow" />'
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -56,6 +59,7 @@ def create_app() -> FastAPI:
     app.include_router(stalls.router)
     app.include_router(owner.router)
     app.include_router(summary.router)
+    app.include_router(public.router)
 
     @app.get("/api/health")
     async def health() -> JSONResponse:
@@ -74,17 +78,24 @@ def create_app() -> FastAPI:
     if dist and Path(dist, "index.html").is_file():
         dist_path = Path(dist).resolve()
         index = dist_path / "index.html"
+        index_html = index.read_text(encoding="utf-8")
+        # Private pages and printed pages also say "noindex" inside the HTML
+        # itself, for crawlers that ignore the X-Robots-Tag header.
+        noindex_html = index_html.replace("<head>", "<head>\n    " + ROBOTS_META, 1)
         if (dist_path / "assets").is_dir():
             app.mount("/assets", StaticFiles(directory=dist_path / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
-        async def spa(path: str) -> FileResponse:
+        async def spa(path: str) -> Response:
             candidate = (dist_path / path).resolve()
             if path and candidate.is_file() and candidate.is_relative_to(dist_path):
                 return FileResponse(candidate)
-            return FileResponse(index, headers={"Cache-Control": "no-cache"})
+            html = noindex_html if is_noindex("/" + path) else index_html
+            return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     return app
 
 
-app = create_app()
+# The security headers wrap the whole app, outside Starlette's error middleware,
+# so even an unexpected 500 carries them (SPEC 04 section 4.5).
+app = SecurityHeaders(create_app())
