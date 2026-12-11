@@ -7,6 +7,11 @@
 INVESTIGATION_*
 HANDOFF_*
 
+# Voice bank work files (SPEC 05): raw ElevenLabs downloads and previews.
+# The final clips in frontend/public/voz/ are committed.
+audio_raw/
+audio_preview/
+
 # Python
 __pycache__/
 *.pyc

@@ -8,6 +8,8 @@
 frontend/dist
 frontend/e2e-artifacts
 INVESTIGATION_*
+audio_raw
+audio_preview
 HANDOFF_*
 *.md
 !README.md
