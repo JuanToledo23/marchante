@@ -19,6 +19,8 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   pago y anuncio hablado.
 - **Etapa 2** (`SPEC_02_marchante_pilon.md`): el pilón, la página privada del
   dueño y la recuperación de pagos cuyo aviso se perdió.
+- **Etapa 3** (`SPEC_03_marchante_panel.md`): las ventas del puesto en la
+  página del dueño, un resumen que se escucha y un reporte para WhatsApp.
 
 ## Cobros reales con la API de pey
 
@@ -57,8 +59,8 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
 
 1. **Admin** (`/admin`): con el token de administrador se crea un puesto con
    solo su nombre. Se obtienen tres enlaces: la página del QR (pública), la
-   Caja (privada, para quien cobra) y la página del Dueño (privada, para la
-   regla del pilón).
+   Caja (privada, para quien cobra) y la página del Dueño (privada, para sus
+   ventas y la regla del pilón).
 2. **Página del QR** (`/qr/{id}`): muestra el QR tal como lo entrega pey, con
    la instrucción «Escanea desde la app de tu banco, escribe el monto y
    aprueba». Se imprime en una sola hoja.
@@ -109,6 +111,49 @@ tablas y los logs capturados, incluso con una clave de rastreo que contiene la
 CLABE. La huella nunca sale del servidor: ni la API, ni las páginas, ni los
 logs la muestran. `scripts/audit_tracking_keys.py` revisa en producción las
 claves de rastreo guardadas antes de esta versión (solo imprime conteos).
+
+## Ventas: lo que ve el dueño
+
+La página del dueño (`/dueno/{token}`) abre en **Ventas**. Abajo hay dos
+botones grandes fijos, **Ventas** y **Pilón** (la regla del pilón de la
+etapa 2). La sección y el periodo quedan en la dirección de la página, así que
+al recargar se queda donde estaba.
+
+1. **Cuatro periodos a un toque:** **Hoy**, **Semana** (desde el lunes),
+   **Mes** y **Año**, siempre con el calendario de la Ciudad de México. Un pago
+   que llega por webhook cuenta en el momento en que el servidor lo recibió; uno
+   recuperado, en el momento en que pey dice que se pagó (el mismo momento que
+   usa la Caja para decidir si lo anuncia).
+2. **Recibiste**, en grande (con centavos solo si los hay), cuántos pagos, y
+   una frase que compara con el periodo anterior **hasta el mismo momento**:
+   «Llevas $300 más que ayer a esta hora», «… que la semana pasada a estas
+   alturas». Si el periodo anterior no tuvo ningún pago, no se compara.
+3. **Clientes, Regresaron y Nuevos.** Un cliente es una cuenta de banco, y la
+   pantalla lo dice: «Contamos una cuenta de banco como un cliente.».
+   «Regresaron» son las cuentas que ya habían pagado en el puesto antes del
+   periodo, o que pagaron en dos días distintos dentro de él.
+4. **Pilones** que se dieron en el periodo.
+5. **Desglose** por hora (Hoy), por día (Semana), por semana del mes (Mes) o
+   por mes (Año): cada renglón tiene el monto escrito y una barra; la barra
+   nunca es la única forma de leerlo. Con 10 pagos o más dice también **tu mejor
+   hora** y **tu mejor día**.
+6. **Escuchar resumen** lo dice en voz alta («Hoy recibiste dos mil trescientos
+   cincuenta pesos en dieciocho pagos. …»); otro toque lo detiene.
+7. **Compartir** abre el menú de compartir del celular (WhatsApp incluido) con
+   un reporte de texto. El reporte nunca lleva un enlace: el enlace del dueño
+   es su llave y quien lo recibiera podría cambiar la regla del pilón. Tampoco
+   lleva nada que identifique a un cliente.
+8. Mientras está abierta, la pantalla **se actualiza sola** cada 30 segundos y
+   al volver a la página. Si no hay internet, deja los últimos números y
+   muestra «Sin conexión».
+
+No hay lista de clientes, ni ranking, ni lista de pagos (la Caja ya tiene los
+del día), ni campos para escribir, ni filtros. Siempre dice: «Solo aparece lo
+cobrado con tu código de Marchante. El efectivo no se cuenta aquí.».
+
+Los números salen de la base de datos con unas cuantas consultas agregadas;
+con 50,000 pagos de un puesto, el resumen del año responde en menos de 300 ms
+(prueba automática).
 
 ## Tecnología
 
@@ -174,8 +219,22 @@ tocaba pilón» para un pago que llegó sin conexión, y un pago que pey lista
 pero cuyo webhook nunca llegó, recuperado y anunciado una sola vez. En la
 página del dueño las áreas táctiles miden 56 px o más.
 
-Las capturas de pantalla (360×740 y 1280×800) y el PDF de impresión del QR
-quedan en `frontend/e2e-artifacts/screens/` (no se suben a git).
+En la etapa 3 cubren: que el enlace del dueño abre en Ventas, el estado vacío,
+dos clientes que pagan con webhooks firmados y cambian los números en la
+siguiente actualización, el desglose de cada periodo, una recarga que se queda
+en el periodo, «Escuchar resumen» con el texto exacto y el toque que lo
+detiene, «Compartir» con el texto exacto (y WhatsApp cuando el celular no
+tiene menú de compartir), ir a Pilón y volver sin perder el periodo, el error
+de carga con «Reintentar», una actualización fallida que conserva los números
+con «Sin conexión», abrir en Pilón y luego tocar Ventas, cambiar de periodo
+mientras habla (se calla), WhatsApp cuando el navegador bloquea la pestaña
+nueva, y montos muy grandes con un nombre de puesto largo a
+360 px. Las pruebas del backend comparan cada número con una consulta SQL
+independiente en los cuatro periodos y en los bordes de día, semana, mes y año.
+
+Las capturas de pantalla (360×740 y 1280×800, más la primera pantalla del
+celular sin desplazarse) y el PDF de impresión del QR quedan en
+`frontend/e2e-artifacts/screens/` (no se suben a git).
 
 ## Desplegar
 
@@ -215,6 +274,15 @@ en `DECISIONS.md`.
 - Un pago que llega por la recuperación (porque su webhook se perdió) se
   cuenta cuando se guarda; si llega varios minutos tarde, su lugar en el
   conteo puede quedar después de compras más nuevas del mismo cliente.
+- **Ventas solo muestra lo cobrado con el QR de Marchante.** El efectivo, las
+  transferencias a la cuenta por otro medio y los pagos con otros QR no
+  aparecen; la pantalla y el reporte lo dicen siempre.
+- **Un cliente es una cuenta de banco:** quien paga desde dos cuentas cuenta
+  como dos clientes, y dos personas que pagan desde la misma cuenta, como uno.
+- No se puede elegir un día pasado ni un rango de fechas: solo hoy, esta
+  semana, este mes y este año.
+- La pantalla de Ventas se actualiza cada 30 segundos, no al instante como la
+  Caja.
 - La recuperación de pagos depende de que la API de pey responda; si falla,
   espera y reintenta sola. pey no documenta un límite numérico de llamadas,
   solo un error de «límite alcanzado», que hace esperar a la recuperación.

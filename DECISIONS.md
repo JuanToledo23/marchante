@@ -526,3 +526,207 @@ today's list by `paid_at`).
   ("… Lleva una de cinco."). The assertions are otherwise identical (exact
   strings, same order). The acceptance check also asserts that Caja and owner
   screens have no text input, and 56 px tap targets on the owner page.
+
+
+---
+
+# DECISIONS — Stage 3 (Marchante panel)
+
+Choices made where SPEC 03 was silent or ambiguous, and ADR-14 to ADR-16.
+
+## F. Stage 3
+
+### F.1 Decisions recorded by the spec (ADR-14 to ADR-16)
+
+- **ADR-14, the report is text, not a link.** The owner link is the owner's
+  key; a shared link would hand it to whoever receives the message. Text also
+  works on any phone and stays readable in the chat history. `shareText`
+  builds the report only from the stall name and the period's totals; a unit
+  test asserts it holds no URL, and the e2e test asserts it holds neither the
+  owner token nor any payer identifier.
+- **ADR-15, calendar periods with a same-point comparison.** "This week
+  against last week up to the same weekday and hour" is the only comparison
+  that is fair in the middle of a period and can be said in one sentence.
+- **ADR-16, a customer is a bank account.** It is the only identity Marchante
+  has without asking the customer for anything. The screen says so in plain
+  words ("Contamos una cuenta de banco como un cliente.").
+
+### F.2 Choices not specified by SPEC 03
+
+**Data and query**
+
+- **F1. `payments.booked_at`, a stored generated column** (migration 0003):
+  `CASE WHEN source = 'reconciliation' THEN coalesce(paid_at, received_at)
+  ELSE received_at END`, the same moment the Caja's age rule uses (E14).
+  Postgres fills it for existing rows when the column is added (the backfill)
+  and for every new row, whatever inserts it, so it cannot drift from its
+  inputs and the insert path did not change. Named "booked" rather than
+  "counted" because "counted" already means "counted for the pilón". Two
+  indexes: `(stall_id, booked_at) INCLUDE (amount_centavos, pilon_reward,
+  payer_fingerprint)` for the period scans and `(stall_id, payer_fingerprint,
+  booked_at)` for "paid here before the period". The downgrade drops the two
+  indexes and the column; no data is lost because the column is derived.
+- **F2. A period is `[start of the period, start of the next period)`**, not
+  `[start, now]`. It is the same set of payments in practice, and a recovered
+  payment whose pey timestamp is a few seconds ahead of our clock is not left
+  out of today.
+- **F3. Comparison.** The previous period is compared up to and including the
+  same point in time (`<= cutoff`); today's, week's and year's cutoff is the
+  same wall-clock moment, the month's and year's day is clamped to the
+  previous month's length (March 31 → February 28; February 29 → February 28).
+  "The previous period has no payments at all" is read literally: the whole
+  previous period (not only up to the same point) is empty, so a stall whose
+  yesterday's sales were all in the afternoon still hears "Llevas $300 más que
+  ayer a esta hora" in the morning. The comparison is never shown in the empty
+  state (at 12:01 am the owner sees "Todavía no hay pagos hoy").
+- **F4. Customers are counted from `payments`, not from
+  `payer_stall_stats`.** "Returning" needs the first payment's moment on the
+  same clock as the period (`booked_at`), while `payer_stall_stats.first_paid_at`
+  uses `coalesce(paid_at, received_at)` (E7); for a webhook payment received
+  at 00:00:01 and paid by pey's clock at 23:59:58 the two disagree. Reading
+  `payments` keeps every figure equal to a direct query over `payments`, as the
+  spec requires, and costs one index probe per payer.
+- **F5. Three queries per request.** One scan with `GROUPING SETS ((), (bucket),
+  (hour), (weekday))` gives the totals, the breakdown and both "best"
+  candidates; one gives the customers; one gives the previous period. With
+  50,000 payments of one stall the year summary takes about 80 ms locally
+  (limit 300 ms, asserted).
+- **F6. `period` defaults to `today`** when missing; any other value than the
+  four keys gets 422.
+
+**What the screen shows**
+
+- **F7. Breakdown rows.** Hoy: only hours with payments, labelled "1 pm",
+  "12 am" (the spec's labels). Mes: rows of seven days from the 1st ("1 al 7"
+  … "29 al 31"; February has four rows). Rows that have not started (future
+  days, weeks or months) show their label in gray with an empty, dashed bar and
+  no amount; past rows with no sales show "$0". All bars are relative to the
+  largest row; when every row is zero there are no bars (no division by zero).
+- **F8. Best moment.** "Tu mejor hora" over a week adds up each hour of the day
+  across the week; "Tu mejor día" over a month or a year adds up each weekday
+  (all Saturdays together). Ties go to the earliest hour, or the earliest day
+  counting from Monday. Parts of the day: 1–5 "de la madrugada", 6–11 "de la
+  mañana", 12–18 "de la tarde", 19–23 and midnight "de la noche".
+- **F9. Pilones.** Shown whenever the pilón is on, even with none ("No diste
+  pilones"), and when it is off but some were given in the period. The spoken
+  summary leaves the sentence out when none were given; the report says
+  "Pilones: 0" when the pilón is on.
+- **F10. Customers are three rows** (label left, number right) instead of
+  three columns: "Regresaron" does not fit a third of 360 px at 18 px.
+- **F11. Empty period.** The message and the fixed note; **Escuchar resumen**
+  stays (the spec defines its empty text, "Todavía no hay pagos hoy."),
+  **Compartir** is hidden (there is nothing to report).
+- **F12. One primary action:** **Escuchar resumen** is the filled button and
+  **Compartir** the outlined one (SPEC 02 section 6). When the first load
+  fails, **Reintentar** is the only primary action.
+- **F13. The amount is sized to fit its card on one line**, from the card's
+  width (CSS container units) and its number of characters: "$14,582" is about
+  70 px at 360 px and "$11,111,111.10" about 35 px, still the largest text on
+  the screen (asserted in e2e). The stall name on the owner page is 1.5rem and
+  at most two lines, so a long name does not push the amount below the first
+  screen (asserted in e2e).
+- **F14. Selected buttons** (period and section) are filled dark with bold text
+  and a white bar under the word; the others are outlined. Shape and weight
+  tell them apart, not only color; `aria-pressed` tells screen readers.
+
+**Behavior**
+
+- **F15. URL hash `#ventas/today`, `#pilon/week`** (the API's period keys, so
+  the hash stays ASCII). The period is kept while on Pilón, so going back shows
+  the same one. The hash is updated with `history.replaceState`: the back
+  button leaves the page instead of replaying taps.
+- **F16. Both sections stay mounted**; the hidden one keeps its state (a pilón
+  save in progress, the last numbers). Ventas refreshes only while it is
+  shown; coming back to it refreshes at once, and leaving it stops the voice.
+- **F17. Refresh.** Every 30 s while Ventas is shown and the page is visible,
+  and on `visibilitychange` to visible. The last numbers of each period are
+  kept, so switching period shows them at once and refreshes; an answer for a
+  period no longer shown is ignored. A failed refresh keeps the numbers and
+  shows a red-outlined "Sin conexión" next to the period name until the next
+  success. Only a period with nothing to show yet has a loading state and, on
+  failure, the error with **Reintentar**.
+- **F18. Speech.** **Escuchar resumen** speaks one sentence group at a time
+  with the Caja's `speak()`, after `primeSpeech()` and `unlockAudio()` from the
+  tap. While it speaks the button reads **Detener**; tapping it calls
+  `speechSynthesis.cancel()` and nothing further is said. Over a month or a
+  year the best day is said as "Tu mejor día de la semana fue el sábado", since
+  it adds up several Saturdays; over a week, "Tu mejor día fue el sábado".
+  "Cinco regresaron" is left out when nobody returned; one is "Uno regresó".
+  Switching period, leaving Ventas or leaving the page stops the voice.
+- **F19. `countToSpanish`** covers 0 to 999,999 (the spec asks for 99,999; a
+  busy stall's year can pass it) in three forms: masculine before
+  a noun ("un pago", "veintiún pagos", "ciento un pagos"), masculine on its own
+  ("uno", "veintiuno") and feminine ("una", "veintiuna", "doscientas").
+  Before "mil" the shortened form is used for every gender ("veintiún mil"),
+  while hundreds still agree ("doscientas mil").
+  `amountToSpanish` and `countToSpanishFeminine` are unchanged.
+- **F20. Share.** `navigator.share({ text })` when it exists. Closing the share
+  sheet (`AbortError`) does nothing; any other refusal falls back to
+  `https://wa.me/?text=…` in a new tab with its `opener` cut; if the browser
+  blocks that tab (the tap's permission can be used up after the refused share
+  sheet), the page goes to WhatsApp in the same tab instead of failing
+  silently. Counts and money
+  use es-MX digit grouping ("$2,350", "1,250 pagos").
+
+**Tests and stage 2 code touched**
+
+- **F21. The stage 2 owner e2e tests tap "Pilón" first**, because the owner
+  link now opens on Ventas; their assertions are unchanged.
+- **F22. Screenshots also save the phone's first screen**
+  (`*--360x740-first-screen.png`): a full-page screenshot draws the fixed
+  bottom buttons in the middle of the page, so it cannot show what the owner
+  sees on opening the link.
+- **F23. The gift icon moved to `src/components/Icons.tsx`**, shared by the
+  Caja and the owner page.
+
+**Independent review.** Before presenting, the stage 3 code was reviewed by a
+reviewer that did not write it. It found no error in the period arithmetic,
+the boundaries or the customer definition. What it found, and what changed
+(each fix with a test that fails on the previous code):
+
+- **F24. The spoken summary kept reading the previous period** after a
+  period switch (the button stayed mounted when the new period was cached), and
+  a voice cut short by leaving the page was not cancelled. The button is now
+  keyed by period and cancels speech when it goes away.
+- **F25. Opening the link on `#pilon/…` and tapping Ventas later showed numbers
+  from page load** for up to 30 s. Becoming visible now always refreshes, except
+  on the first render when Ventas is what opened.
+- **F26. The WhatsApp fallback could be blocked silently** (F20).
+- **F27. Long stall names pushed the amount below the first screen** (F13).
+- **F28. One snapshot per request.** The endpoint runs its queries in a
+  `REPEATABLE READ` transaction, so a payment committed between two of them
+  cannot produce "3 pagos" next to "Clientes: 4".
+- **F29. The previous-period query** checks "any payment at all" with an
+  `EXISTS` probe and sums only up to the cutoff, instead of scanning the whole
+  previous period.
+- **F30. Tests that depended on the calendar.** The performance test seeded
+  50,000 payments over the last 365 days, so the year held 50,000 only in
+  December; it now fixes the endpoint's clock (`app.summary.utc_now`) at
+  December 10, 2026, seeds this year and last year, and asserts that the year
+  holds exactly 50,000 and has a comparison. The API tests use the same fixed
+  clock. The 12:01 am test's docstring now says what it asserts (the API
+  returns $0 vs $0; the page shows only the empty message, covered in e2e).
+
+Noted and accepted, not changed:
+
+- **F31. Migration 0003 rewrites `payments`** (a stored generated column)
+  under an exclusive lock; webhooks wait for it during the deploy (pey retries
+  on failure, and recovery covers the rest). At pilot size it takes well under
+  a second. The new `(stall_id, payer_fingerprint, booked_at)` index makes the
+  stage 1 `(stall_id, payer_fingerprint)` index redundant; dropping it is
+  forbidden in this migration and left for a later one.
+- **F32. The Caja's "today" list and Ventas "Hoy" can differ by a payment
+  around midnight.** The Caja lists by `coalesce(paid_at, received_at)` (E14);
+  Ventas counts a webhook payment at `received_at`, as SPEC 03 requires. A
+  payment pey timestamps at 23:59:58 and we receive at 00:00:01 is in today's
+  Ventas but not in today's Caja list. The Caja was left as verified in
+  stage 2.
+- **F33. The stall name goes into the report as written by the admin.** A name
+  that is itself a web address would appear in the text; names are set in
+  person by the admin, so it is not filtered.
+- **F34. "Tu mejor día: sábado." over a month or a year** follows the spec's
+  wording on screen and in the report; only the spoken summary says "de la
+  semana".
+- **F35. The e2e seeds are relative to the database clock;** a run during the
+  first minute after midnight (or a Monday, the 1st, or January 1) can see
+  "today" payments as yesterday's. The backend tests use a fixed calendar.
