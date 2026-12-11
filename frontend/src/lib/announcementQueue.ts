@@ -2,17 +2,29 @@ import { chimeFor, paymentText, type ChimeKind, type PilonInfo } from "./pilon";
 
 export { paymentText };
 
+/**
+ * What an announcement says, for a speaker that has its own recorded voice
+ * (SPEC 05, the Chalán): the payment's facts, or the id of a fixed clip.
+ */
+export type VoiceRequest =
+  | { kind: "payment"; amountCentavos: number; bankName: string | null; pilon?: PilonInfo }
+  | { kind: "clip"; clip: string };
+
 export interface Announcement {
   /** Payment id for payment announcements; undefined for status messages. */
   paymentId?: number;
+  /** What the phone's voice says. */
   text: string;
   /** Chime played first (payments only): a longer one for a pilón. */
   chime: ChimeKind | null;
+  voice: VoiceRequest | null;
 }
 
 export interface Speaker {
   chime(kind: ChimeKind): Promise<void>;
-  speak(text: string): Promise<void>;
+  speak(text: string, voice?: VoiceRequest | null): Promise<void>;
+  /** Called when an announcement is queued, so its audio can load while earlier ones play. */
+  prepare?(voice: VoiceRequest): void;
 }
 
 function paymentAnnouncement(
@@ -21,7 +33,12 @@ function paymentAnnouncement(
   bankName: string | null,
   pilon?: PilonInfo,
 ): Announcement {
-  return { paymentId, text: paymentText(amountCentavos, bankName, pilon), chime: chimeFor(pilon) };
+  return {
+    paymentId,
+    text: paymentText(amountCentavos, bankName, pilon),
+    chime: chimeFor(pilon),
+    voice: { kind: "payment", amountCentavos, bankName, pilon },
+  };
 }
 
 /**
@@ -60,9 +77,12 @@ export class AnnouncementQueue {
     this.push(paymentAnnouncement(paymentId, amountCentavos, bankName, pilon));
   }
 
-  /** Status messages ("Sin conexión", "Conexión recuperada"), queued in order with payments. */
-  enqueueMessage(text: string): void {
-    this.push({ text, chime: null });
+  /**
+   * Status messages ("Sin conexión", "Conexión recuperada"), queued in order
+   * with payments. `clip` is what the recorded voice says instead of `text`.
+   */
+  enqueueMessage(text: string, clip?: string): void {
+    this.push({ text, chime: null, voice: clip ? { kind: "clip", clip } : null });
   }
 
   get pending(): number {
@@ -76,6 +96,13 @@ export class AnnouncementQueue {
   }
 
   private push(item: Announcement): void {
+    if (item.voice) {
+      try {
+        this.speaker.prepare?.(item.voice);
+      } catch {
+        // Preparing is an optimization: speak() still works without it.
+      }
+    }
     this.items.push(item);
     void this.drain();
   }
@@ -88,7 +115,7 @@ export class AnnouncementQueue {
         const item = this.items.shift()!;
         try {
           if (item.chime) await this.speaker.chime(item.chime);
-          await this.speaker.speak(item.text);
+          await this.speaker.speak(item.text, item.voice);
         } catch {
           // A failed utterance must not block the ones behind it.
         }

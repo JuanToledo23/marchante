@@ -39,6 +39,21 @@ logging.getLogger("uvicorn.access").addFilter(MaskPrivateTokens())
 
 ROBOTS_META = '<meta name="robots" content="noindex, nofollow" />'
 
+# The Chalán's voice bank (SPEC 05 section 6.5). Clip file names carry a hash of
+# what they say, so a clip never changes under its name; the manifest that
+# names them is checked on every load.
+VOICE_PREFIX = "voz/"
+VOICE_MANIFEST = "voz/manifest.json"
+IMMUTABLE = "public, max-age=31536000, immutable"
+
+
+def voice_cache_headers(path: str) -> dict[str, str] | None:
+    if path == VOICE_MANIFEST:
+        return {"Cache-Control": "no-cache"}
+    if path.startswith(VOICE_PREFIX) and path.endswith(".mp3"):
+        return {"Cache-Control": IMMUTABLE}
+    return None
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -89,7 +104,11 @@ def create_app() -> FastAPI:
         async def spa(path: str) -> Response:
             candidate = (dist_path / path).resolve()
             if path and candidate.is_file() and candidate.is_relative_to(dist_path):
-                return FileResponse(candidate)
+                return FileResponse(candidate, headers=voice_cache_headers(path))
+            if path.startswith(VOICE_PREFIX):
+                # A missing clip or manifest is a 404, never the app's HTML: the
+                # Caja then speaks with the phone's voice (SPEC 05 section 6.3).
+                raise HTTPException(status_code=404, detail="Not found")
             html = noindex_html if is_noindex("/" + path) else index_html
             return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 

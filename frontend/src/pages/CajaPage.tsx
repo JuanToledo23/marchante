@@ -12,8 +12,9 @@ import {
 } from "../lib/connection";
 import { formatMoney, formatTime } from "../lib/format";
 import { isCounted, pilonFromEvent } from "../lib/pilon";
-import { browserSpeaker, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
+import { primeSpeech, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
 import type { PaymentEvent } from "../lib/types";
+import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/voiceBank";
 import { GiftIcon } from "../components/Icons";
 import NotFound from "./NotFound";
 
@@ -36,8 +37,12 @@ export default function CajaPage() {
   const [conn, setConn] = useState<ConnectionState>(initialConnection);
   const [payments, setPayments] = useState<ListedPayment[]>([]);
 
+  // The Chalán's recorded voice; without its manifest, the phone's voice as before.
+  const voiceRef = useRef<VoiceBank | null>(null);
+  voiceRef.current ??= new VoiceBank(webAudioOutput());
+  const voice = voiceRef.current;
   const queueRef = useRef<AnnouncementQueue | null>(null);
-  queueRef.current ??= new AnnouncementQueue(browserSpeaker);
+  queueRef.current ??= new AnnouncementQueue(chalanSpeaker(voice));
   const queue = queueRef.current;
   const connRef = useRef<ConnectionState>(initialConnection);
   const sourceRef = useRef<EventSource | null>(null);
@@ -63,14 +68,18 @@ export default function CajaPage() {
     loadStall();
   }, [loadStall]);
 
+  useEffect(() => {
+    void voice.load();
+  }, [voice]);
+
   const dispatch = useCallback(
     (input: ConnectionInput) => {
       const { state, effects } = connectionReducer(connRef.current, input);
       connRef.current = state;
       setConn(state);
       for (const effect of effects) {
-        if (effect === "announceLost") queue.enqueueMessage("Sin conexión");
-        if (effect === "announceRecovered") queue.enqueueMessage("Conexión recuperada");
+        if (effect === "announceLost") queue.enqueueMessage("Sin conexión", MESSAGE_CLIPS.lost);
+        if (effect === "announceRecovered") queue.enqueueMessage("Conexión recuperada", MESSAGE_CLIPS.recovered);
         if (effect === "reconnect") {
           sourceRef.current?.close();
           sourceRef.current = null;
@@ -151,8 +160,19 @@ export default function CajaPage() {
 
   // Runs inside the tap: speech and audio are only unlocked by a user gesture.
   function activate() {
-    speakNow("Sonido activado");
-    void unlockAudio();
+    if (voice.ready) {
+      void unlockAudio(); // creates the AudioContext now, inside the tap
+      // The Chalán's greeting replaces "Sonido activado" (the phone's voice
+      // says that only if the greeting cannot play). A silent utterance still
+      // unlocks the phone's voice for any announcement that falls back to it.
+      primeSpeech();
+      voice.preloadFixed();
+      queue.enqueueMessage("Sonido activado", MESSAGE_CLIPS.greeting);
+    } else {
+      speakNow("Sonido activado");
+      void unlockAudio();
+      voice.preloadFixed(); // in case the manifest is still on its way
+    }
     void requestWakeLock();
     setActive(true);
     void connect();

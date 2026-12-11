@@ -282,3 +282,29 @@ async def test_admin_token_is_compared_in_constant_time(client, monkeypatch):
     assert (await client.get("/api/admin/stalls", headers={"X-Admin-Token": "wrong"})).status_code == 401
     assert (await client.get("/api/admin/stalls", headers={"X-Admin-Token": "test-admin-token"})).status_code == 200
     assert calls == [(b"wrong", b"test-admin-token"), (b"test-admin-token", b"test-admin-token")]
+
+
+async def test_voice_bank_cache_headers(spa_client, tmp_path):
+    """SPEC 05 section 6.5: hashed clips are immutable, the manifest is revalidated."""
+    voz = tmp_path / "voz"
+    voz.mkdir()
+    (voz / "manifest.json").write_text('{"clips": {}}')
+    (voz / "pilon.0123abcd.mp3").write_bytes(b"ID3fake")
+
+    clip = await spa_client.get("/voz/pilon.0123abcd.mp3")
+    assert clip.status_code == 200
+    assert clip.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert clip.headers["content-type"] == "audio/mpeg"
+    assert_security_headers(clip)
+
+    manifest = await spa_client.get("/voz/manifest.json")
+    assert manifest.status_code == 200
+    assert manifest.headers["cache-control"] == "no-cache"
+    assert manifest.json() == {"clips": {}}
+
+    # A missing clip or manifest is a 404, not the app's HTML.
+    assert (await spa_client.get("/voz/rec-p-001.ffffffff.mp3")).status_code == 404
+    (voz / "manifest.json").unlink()
+    assert (await spa_client.get("/voz/manifest.json")).status_code == 404
+    # Other static files keep their default caching.
+    assert "immutable" not in (await spa_client.get("/robots.txt")).headers.get("cache-control", "")

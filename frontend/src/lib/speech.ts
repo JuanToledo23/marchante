@@ -13,6 +13,14 @@ export async function unlockAudio(): Promise<void> {
   if (audioContext.state === "suspended") await audioContext.resume();
 }
 
+/**
+ * The context "Activar sonido" unlocked, or null before the tap. The Chalán's
+ * clips play through it, the same path as the chime (SPEC 05 section 6.2).
+ */
+export function unlockedAudioContext(): AudioContext | null {
+  return audioContext;
+}
+
 export interface ChimeNote {
   /** Hz. */
   frequency: number;
