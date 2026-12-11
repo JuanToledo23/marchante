@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, owner, stalls, webhooks
+from app import admin, owner, stalls, summary, webhooks
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.reconcile import Reconciler
@@ -55,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(stalls.router)
     app.include_router(owner.router)
+    app.include_router(summary.router)
 
     @app.get("/api/health")
     async def health() -> JSONResponse:

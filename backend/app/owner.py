@@ -1,7 +1,9 @@
 """Owner API: the stall's pilón rule, behind the private owner link (ADR-13).
 
-GET /api/owner/{owner_token}        stall name and pilón settings
-PUT /api/owner/{owner_token}/pilon  replace the pilón settings (validated here)
+GET /api/owner/{owner_token}          stall name and pilón settings
+PUT /api/owner/{owner_token}/pilon    replace the pilón settings (validated here)
+
+The owner's sales summary, behind the same link, is in `app.summary`.
 
 Changes apply to payments inserted afterwards; past payments keep their snapshot
 and each payer's `count_since_reward` is left as it is (SPEC 02 section 5.6).
@@ -54,7 +56,7 @@ def settings_out(stall: Stall) -> dict[str, Any]:
     }
 
 
-async def _stall_by_owner_token(session: AsyncSession, owner_token: str) -> Stall:
+async def stall_by_owner_token(session: AsyncSession, owner_token: str) -> Stall:
     stall = await session.scalar(select(Stall).where(Stall.owner_token == owner_token))
     if stall is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
@@ -65,7 +67,7 @@ async def _stall_by_owner_token(session: AsyncSession, owner_token: str) -> Stal
 async def owner_stall(
     owner_token: str, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    stall = await _stall_by_owner_token(session, owner_token)
+    stall = await stall_by_owner_token(session, owner_token)
     return {"name": stall.name, "pilon": settings_out(stall)}
 
 
@@ -75,7 +77,7 @@ async def update_pilon(
     settings: PilonSettings,
     session: Annotated[AsyncSession, Depends(session_dep)],
 ) -> dict[str, Any]:
-    stall = await _stall_by_owner_token(session, owner_token)
+    stall = await stall_by_owner_token(session, owner_token)
     stall.pilon_enabled = settings.enabled
     stall.pilon_every = settings.every
     stall.pilon_say_progress = settings.say_progress

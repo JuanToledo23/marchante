@@ -157,3 +157,76 @@ async def test_downgrade_keeps_recovered_payments():
             assert (await conn.execute(text("SELECT count(*) FROM payments"))).scalar_one() == 1
     finally:
         await migrate("upgrade", "head")
+
+
+async def indexes(table: str) -> set[str]:
+    async with get_engine().connect() as conn:
+        rows = await conn.execute(text("SELECT indexname FROM pg_indexes WHERE tablename = :t"), {"t": table})
+        return {r[0] for r in rows}
+
+
+async def test_0003_upgrade_on_stage_2_rows_then_downgrade():
+    """booked_at is filled for existing rows by the rule the age rule uses, and goes away cleanly."""
+    received = datetime(2026, 12, 10, 18, 0, tzinfo=UTC)
+    paid = received - timedelta(hours=3)
+    try:
+        await migrate("downgrade", "0002")
+        assert "booked_at" not in await columns("payments")
+        async with get_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO stalls (id, public_id, caja_token, owner_token, name, pey_qr_id, qr_string) "
+                    "VALUES (1, 'p', 'c', 'o', 'Puesto', 'QR', 's')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO webhook_events (id, webhook_id, event_type, received_at, status) "
+                    "VALUES (1, 'msg_s2', 'codi.qr.payment_received', now(), 'processed')"
+                )
+            )
+            rows = [
+                # transaction, source, paid_at, webhook event
+                ("TXW", "webhook", paid, 1),  # webhook: belongs to received_at
+                ("TXR", "reconciliation", paid, None),  # recovered: belongs to paid_at
+                ("TXN", "reconciliation", None, None),  # recovered without paid_at: received_at
+            ]
+            for tx, source, paid_at, event in rows:
+                await conn.execute(
+                    text(
+                        "INSERT INTO payments (stall_id, webhook_event_id, pey_transaction_id, amount_centavos, "
+                        "payer_fingerprint, paid_at, received_at, source, pilon_position, pilon_every, pilon_reward) "
+                        "VALUES (1, :e, :tx, 100, 'fp', :pa, :ra, :src, 1, 5, false)"
+                    ),
+                    {"e": event, "tx": tx, "pa": paid_at, "ra": received, "src": source},
+                )
+
+        await migrate("upgrade", "head")
+        async with get_engine().connect() as conn:
+            booked = (
+                await conn.execute(text("SELECT pey_transaction_id, booked_at FROM payments ORDER BY id"))
+            ).all()
+        assert [tuple(r) for r in booked] == [("TXW", received), ("TXR", paid), ("TXN", received)]
+        assert {"ix_payments_stall_booked", "ix_payments_stall_payer_booked"} <= await indexes("payments")
+
+        # A row inserted after the upgrade gets it too, whatever inserts it.
+        async with get_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO payments (stall_id, pey_transaction_id, amount_centavos, payer_fingerprint, "
+                    "paid_at, received_at, source) VALUES (1, 'TXNEW', 100, 'fp', :pa, :ra, 'reconciliation')"
+                ),
+                {"pa": paid, "ra": received},
+            )
+            assert (
+                await conn.execute(text("SELECT booked_at FROM payments WHERE pey_transaction_id = 'TXNEW'"))
+            ).scalar_one() == paid
+
+        await migrate("downgrade", "0002")
+        assert "booked_at" not in await columns("payments")
+        assert not {"ix_payments_stall_booked", "ix_payments_stall_payer_booked"} & await indexes("payments")
+        async with get_engine().connect() as conn:
+            kept = (await conn.execute(text("SELECT count(*) FROM payments"))).scalar_one()
+        assert kept == 4
+    finally:
+        await migrate("upgrade", "head")
