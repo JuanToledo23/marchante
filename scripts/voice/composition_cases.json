@@ -1,0 +1,161 @@
+{
+  "_comment": "Shared by backend/tests/test_voice_catalog.py and frontend/tests/voiceClips.test.ts: the Python catalog and the Caja's mapper must agree. clips null means the phone's voice says it.",
+  "amounts": [
+    {
+      "centavos": 1,
+      "clips": [
+        "rec-c-01"
+      ]
+    },
+    {
+      "centavos": 50,
+      "clips": [
+        "rec-c-50"
+      ]
+    },
+    {
+      "centavos": 100,
+      "clips": [
+        "rec-p-001"
+      ]
+    },
+    {
+      "centavos": 101,
+      "clips": [
+        "rec-p-001",
+        "con-c-01"
+      ]
+    },
+    {
+      "centavos": 18700,
+      "clips": [
+        "rec-p-187"
+      ]
+    },
+    {
+      "centavos": 18750,
+      "clips": [
+        "rec-p-187",
+        "con-c-50"
+      ]
+    },
+    {
+      "centavos": 99900,
+      "clips": [
+        "rec-p-999"
+      ]
+    },
+    {
+      "centavos": 100000,
+      "clips": [
+        "rec-mil-pesos-01"
+      ]
+    },
+    {
+      "centavos": 100100,
+      "clips": [
+        "rec-mil-01",
+        "p-001"
+      ]
+    },
+    {
+      "centavos": 118750,
+      "clips": [
+        "rec-mil-01",
+        "p-187",
+        "con-c-50"
+      ]
+    },
+    {
+      "centavos": 200000,
+      "clips": [
+        "rec-mil-pesos-02"
+      ]
+    },
+    {
+      "centavos": 2100000,
+      "clips": [
+        "rec-mil-pesos-21"
+      ]
+    },
+    {
+      "centavos": 9999999,
+      "clips": [
+        "rec-mil-99",
+        "p-999",
+        "con-c-99"
+      ]
+    },
+    {
+      "centavos": 0,
+      "clips": null
+    },
+    {
+      "centavos": -100,
+      "clips": null
+    },
+    {
+      "centavos": 10000000,
+      "clips": null
+    }
+  ],
+  "pilon": [
+    {
+      "position": null,
+      "every": null,
+      "reward": false,
+      "say_progress": true,
+      "clips": []
+    },
+    {
+      "position": 3,
+      "every": 5,
+      "reward": false,
+      "say_progress": true,
+      "clips": [
+        "lleva-3-de-5"
+      ]
+    },
+    {
+      "position": 3,
+      "every": 5,
+      "reward": false,
+      "say_progress": false,
+      "clips": []
+    },
+    {
+      "position": 5,
+      "every": 5,
+      "reward": true,
+      "say_progress": false,
+      "clips": [
+        "pilon"
+      ]
+    },
+    {
+      "position": 7,
+      "every": 5,
+      "reward": true,
+      "say_progress": true,
+      "clips": [
+        "pilon"
+      ]
+    },
+    {
+      "position": 19,
+      "every": 20,
+      "reward": false,
+      "say_progress": true,
+      "clips": [
+        "lleva-19-de-20"
+      ]
+    },
+    {
+      "position": 6,
+      "every": 5,
+      "reward": false,
+      "say_progress": true,
+      "clips": null
+    }
+  ]
+}
