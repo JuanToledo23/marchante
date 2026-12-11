@@ -997,3 +997,158 @@ listed by address alone; the header and the 128-bit tokens make that
 harmless); the vitest 3 → 5 upgrade is a major version of a test-only tool,
 done because `npm audit` reported critical advisories (G7); old printed posters
 show an old rule after the owner changes it (README known limits).
+
+## H. Stage 5 (the Chalán's voice)
+
+SPEC 05 gives the Caja one voice of its own, the same on every phone: every
+phrase is generated once, offline, with ElevenLabs, kept as static audio in
+`frontend/public/voz/`, and stitched together by the Caja. Production never
+calls ElevenLabs.
+
+### H.1 Decisions (ADR-20 to ADR-24)
+
+- **ADR-20, a pre-generated voice bank.** Device speech sounds different, and
+  sometimes poor, on each phone; runtime text to speech would add a third-party
+  request to every payment, a key on the server, a cost per payment and a new
+  way for the voice to fail, and the CSP forbids third-party requests. A bank
+  generated once costs one batch of credits (85,178 characters), works with
+  the existing CSP (`connect-src 'self'`), and the phone's voice remains as
+  the fallback.
+- **ADR-21, whole-sentence clips and composition.** Each clip is a complete
+  short sentence generated on its own ("Recibiste ciento ochenta y siete
+  pesos.", "De Banorte.", "Lleva tres de cinco."), never cut out of a longer
+  recording, so every clip has a natural start and end. An amount is one clip
+  up to 999 pesos, plus "Con … centavos." when there are centavos; from 1,000
+  to 99,999 pesos, "Recibiste {T} mil" continues in a "{R} pesos." clip (the
+  one place a sentence spans two clips; "mil pesos" exact amounts have their
+  own clip). 100,000 pesos or more, zero, negative or not finite: the phone's
+  voice. The rules live in `scripts/voice_catalog.py` (the catalog of ids and
+  texts) and `frontend/src/lib/voiceClips.ts` (ids only, never words), and one
+  shared fixture (`scripts/voice/composition_cases.json`) is checked by both.
+- **ADR-22, whole-announcement fallback.** If any clip of an announcement is
+  not in the manifest, fails to load or decode, or is not ready 1.5 s after
+  the announcement was queued, the phone's voice says the whole announcement
+  through the old code path. Two voices are never mixed inside one
+  announcement, nothing is ever left unsaid, and the queue's order is never
+  changed.
+- **ADR-23, hashed file names and caching.** A clip file is
+  `{id}.{hash8}.mp3`, where hash8 covers the text, voice, model, generation
+  settings, seed and post-processing settings: a file never changes under its
+  name, so `/voz/*.mp3` is `public, max-age=31536000, immutable`, and
+  `/voz/manifest.json`, which names the current files, is `no-cache`. A
+  missing `/voz/` path is a 404, never the app's HTML.
+- **ADR-24, the bank list.** One bank clip for every bank in the app's
+  existing catalog (`backend/app/banks.py`, 96 institutions), so a payment
+  from any bank the app knows plays from clips. `scripts/voice/banks.json`
+  marks with `codi: true` the 38 that appear in Banco de México's CoDi table
+  (H.2); the other 58 come only from the app's catalog. A payment whose bank
+  the app does not know says no bank, as today.
+
+### H.2 Bank list source (read 2026-12-11)
+
+- **Source:** Banco de México, "Avances detallados de las instituciones
+  financieras en la implantación de CoDi®",
+  <https://www.banxico.org.mx/sistemas-de-pago/codi-avances-banco-mexico.html>,
+  "Última Actualización: 10 de julio de 2026", table 1 (PDF linked from that
+  page): 33 *participantes obligados* and 5 *voluntarios* (ASP Integra,
+  Bancrea, Bankaool, Fincomún, STP), 38 institutions. Table 2 lists third-party
+  developers and merchants that generate charges; they are not paying banks
+  and get no clip.
+- **Codes:** the table has no codes. Each name was matched to its 5-digit code
+  in `backend/app/banks.py` (Banxico's "Listado de instituciones
+  financieras", see its docstring), recorded in `scripts/voice/banks.json` with the table's own
+  spelling (`codi_name`) and `codi: true`. All 38 matched; nothing was added
+  or invented.
+- **The rest of the app's catalog** (58 banks, `codi: false`) also has clips,
+  at Juan's request, so a bank known to the app is never a reason to fall back
+  to the phone's voice. A test asserts the clip list equals the app's catalog
+  exactly.
+  Matches by name only, where the spelling differs: BABIEN → Banco del
+  Bienestar (37166), BBASE → Banco Base (40145), BMONEX → Banco Monex (40112),
+  INMOBILIARIO → Banco Inmobiliario (40150), UALÁ → Ualá (40138).
+- **Spoken names** default to the app's display name. A `spoken_name` in
+  `banks.json` changes what the Chalán says without touching code; review them
+  with `generate_voice_bank.py plan --texts banks` before paying for them.
+  Set so far: "Dondé" (40151) and "Spin" (90728), chosen by Juan, and "Banco S
+  tres" (40160), because clip texts never contain digits.
+
+### H.3 Choices not specified by SPEC 05, and differences from it
+
+- **H1. The Caja knows a payment's bank by its display name, not its code.**
+  The live payment event carries `bank_name` only. Rather than change the
+  payment event, the manifest has a `banks` map (display name → bank clip
+  id), written by the generator from the same `banks.py` names the server
+  uses.
+- **H2. A known bank without a clip falls back to the phone's voice** for the
+  whole announcement (ADR-22) instead of dropping the bank: silence there
+  would lose information. Since every bank in the app's catalog has a clip
+  (ADR-24), this only happens while a bank clip is missing from `/voz/`. A
+  bank the app does not know at all (no name) is omitted, as today.
+- **H3. "Sonido activado"** is the one other fixed phrase the Caja speaks
+  (inventory: "Sonido activado", "Sin conexión", "Conexión recuperada", the
+  payment sentence and "Le toca su pilón."; a purchase under the minimum is
+  simply not counted and has no phrase). With a manifest, the tap primes the
+  phone's speech silently (as the owner page does), decodes the fixed clips,
+  and queues the greeting **in place of** "Sonido activado" (Juan's review:
+  never both). If the greeting clip cannot play, the phone's voice says
+  "Sonido activado" instead, like any other fallback. Without a manifest, the
+  tap says "Sonido activado" with the phone's voice exactly as before. So
+  "Sonido activado" has no clip.
+- **H4. The 1.5 s limit runs from the moment the announcement is queued**,
+  when its clips start loading, so it overlaps the bell and any earlier
+  announcement and never adds more than 1.5 s of silence.
+- **H5. No service worker exists in this repo** (the app is installable with
+  its web manifest only), so there is no precache list to keep `/voz/` out
+  of and no runtime rule to add. Clips are cached by the browser through the
+  immutable header. Adding a service worker was out of scope.
+- **H6. Paths.** The catalog is `scripts/voice_catalog.py` with its data in
+  `scripts/voice/` (`banks.json`, `composition_cases.json`); the generator is
+  `scripts/generate_voice_bank.py`, run with `uv run --project backend` like
+  the other scripts, and uses `httpx` (already a backend dependency). Neither
+  is copied into the Docker image; `frontend/public/voz/` is, through the
+  frontend build. `audio_raw/` and `audio_preview/` are in `.gitignore` and
+  `.dockerignore`.
+- **H7. The hash includes the post-processing settings**, so changing them
+  makes every clip pending again, and `run` re-renders it from `audio_raw/`
+  without calling the API (only clips without a raw download cost credits).
+  `redo` uses the clip's seed plus one, recorded per clip in the manifest.
+- **H8. Generation request:** `POST /v1/text-to-speech/{voice_id}` with
+  `xi-api-key`, query `output_format=mp3_44100_128` (the raw download; the
+  final clip is 64 kbps after processing), body `text`, `model_id`
+  (`eleven_v4`), `language_code: "es"`, `voice_settings: {stability: 0.5,
+  similarity_boost: 0.75}` and `seed` (fixed, 20261211). Credits: `GET
+  /v1/user/subscription`, `character_limit - character_count`. Source: the
+  API reference pages for both endpoints and the models page, read
+  2026-12-11.
+- **H9. Processing:** trim leading and trailing silence below −50 dB keeping
+  20 ms, 5 ms fades, then one gain per clip that brings its RMS level to
+  −18 dBFS unless that would put its peak above −1 dBFS (measured with
+  `astats` after trimming; no EBU loudnorm), mono 44.1 kHz MP3 at 64 kbps.
+- **H10. Memory.** Fixed clips stay decoded; at most 40 other decoded clips
+  are kept (most recently used), enough for "Repetir último" and repeated
+  amounts on a phone.
+- **H11. e2e tests hide the manifest by default** (`e2e/fixtures.ts`), so the
+  existing tests keep asserting the phone's voice whatever `/voz/` holds;
+  `voice.spec.ts` serves tiny synthetic WAV clips (not voice audio) and checks
+  the clips played, in order, after the bell, the whole fallback, "Repetir
+  último" and "Sin conexión" from memory with the network down.
+
+### H.4 Could not verify
+
+- **Which settings `eleven_v4` honors.** The API reference lists
+  `language_code`, `seed` and `voice_settings` for the endpoint without
+  per-model limits, except that `language_code` is not supported by
+  `multilingual_v2`. Whether `eleven_v4` applies `stability` and
+  `similarity_boost` is not stated; `generate_voice_bank.py check` confirms
+  the request is accepted, not that each setting has an effect. The seed is
+  best effort ("Determinism is not guaranteed").
+- **The quota error's shape.** The reference documents only 422. The
+  generator treats HTTP 402, or an error whose status or message mentions
+  quota, credit or "insufficient", as out of credit, and HTTP 429 and 5xx as
+  transient (retried 4 times with backoff, then a clean stop).
+- **The cost per character of `eleven_v4`** is not on the models page; the
+  spec says 1 credit per character, and `plan` compares characters with the
+  credits the subscription endpoint reports.
+- **Voluntary participants beyond table 1.** codi.org.mx lists institutions
+  too, but its names did not come through in the fetched page; only
+  Banxico's table was used.

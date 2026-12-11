@@ -24,6 +24,8 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
 - **Etapa 4** (`SPEC_04_marchante_entrega.md`): la página pública con un puesto
   de demostración, el cartel para imprimir, el aviso de privacidad con un
   borrado que funciona, y el endurecimiento de seguridad.
+- **Etapa 5** (`SPEC_05_voz_chalan.md`): «el Chalán», una voz propia de
+  Marchante, igual en todos los celulares.
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
@@ -116,6 +118,47 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
 Marchante no sabe qué es el pilón: lo decide y lo entrega el marchante. No hay
 lista de clientes, ni descuentos, ni puntos, ni forma de cambiar a mano el
 conteo de un cliente.
+
+## La voz: el Chalán
+
+La Caja habla con una voz propia, **el Chalán**, la misma en cualquier
+celular. Cada frase que puede decir se generó una sola vez, antes, y vive como
+un archivo de audio en `frontend/public/voz/` (se sirve en `/voz/`): 2,684
+frases cortas y completas («Recibiste ciento ochenta y siete pesos.», «De
+Banorte.», «Lleva tres de cinco.», «Le toca su pilón.», «Sin conexión.»…). Al
+llegar un pago, la Caja descarga sus 1 a 5 frases y las dice una tras otra
+después de la campanita. La app desplegada nunca llama a un servicio de voz.
+
+- Si falta una frase, no carga o no está lista en 1.5 segundos, la Caja dice
+  **todo** ese anuncio con la voz del celular, como antes: nunca se queda
+  callada y nunca mezcla dos voces en un anuncio. Sin `/voz/manifest.json`,
+  la Caja funciona exactamente como antes.
+- Al tocar **Activar sonido** carga las frases fijas, así «Sin conexión» se
+  oye aunque ya no haya internet, y en lugar de «Sonido activado» dice «Ya
+  llegó su Chalán. Yo le aviso cada pago.».
+- Los montos van de un centavo a 99,999.99 pesos. Hay una frase para cada uno
+  de los 96 bancos que Marchante conoce; `scripts/voice/banks.json` marca los
+  38 que aparecen en la lista de participantes de CoDi de Banco de México
+  (`DECISIONS.md`, sección H). Un monto mayor se dice con la voz del celular.
+
+**Generar las frases** (en tu computadora; necesita `ffmpeg` y
+`ELEVENLABS_API_KEY` en `.env`):
+
+```bash
+uv run --project backend python scripts/generate_voice_bank.py                     # plan: cuánto falta y cuánto crédito hay (no gasta)
+uv run --project backend python scripts/generate_voice_bank.py plan --texts banks  # revisar cómo se dirá cada banco
+uv run --project backend python scripts/generate_voice_bank.py check               # una prueba de 3 caracteres
+uv run --project backend python scripts/generate_voice_bank.py sample              # 14 frases y ejemplos en audio_preview/
+uv run --project backend python scripts/generate_voice_bank.py run                 # todo lo que falta
+```
+
+Se puede interrumpir y volver a correr: sigue donde se quedó, también cuando
+se acaba el crédito. `redo <id>` vuelve a grabar una frase y `reprocess`
+rehace los archivos finales sin llamar a la API. Las descargas originales
+(`audio_raw/`) y los ejemplos (`audio_preview/`) no se suben a git; los
+archivos de `frontend/public/voz/` sí. Las frases y sus textos están en
+`scripts/voice_catalog.py`; cómo se dice cada banco, en
+`scripts/voice/banks.json`.
 
 ## Privacidad
 
@@ -304,6 +347,12 @@ reporta una violación de la Content-Security-Policy**, así que la voz, el audi
 el flujo en vivo, el QR, la impresión y el reporte de WhatsApp están probados
 bajo la política real.
 
+En la etapa 5 cubren, con frases sintéticas de prueba (no la voz real): que
+un pago suena con la campanita y luego sus frases en orden, «Repetir último»,
+que una frase faltante hace que todo el anuncio se diga con la voz del
+celular, y que «Sin conexión» suena con la red caída. Las demás pruebas
+ocultan `/voz/manifest.json` y siguen revisando la voz del celular.
+
 Las capturas de pantalla (360×740 y 1280×800, más la primera pantalla del
 celular sin desplazarse) y los PDF de impresión del QR y del cartel quedan en
 `frontend/e2e-artifacts/screens/` (no se suben a git).
@@ -331,8 +380,12 @@ en `DECISIONS.md`.
 - **El celular debe estar conectado a la corriente**: la pantalla encendida
   todo el día gasta la batería.
 - Hay que tocar **Activar sonido** cada vez que se abre o recarga la Caja.
-- La voz es la del navegador del celular; su calidad y acento cambian según el
-  dispositivo.
+- La voz del Chalán cubre montos hasta 99,999.99 pesos y los bancos que
+  Marchante conoce; lo demás se dice con la voz del navegador del celular, cuya calidad y acento
+  cambian según el dispositivo. La página del dueño («Escuchar resumen»,
+  «Escuchar ejemplo») sigue usando la voz del celular.
+- La primera vez que llega un monto, sus frases se descargan (unos kilobytes);
+  con internet muy lento ese anuncio puede decirse con la voz del celular.
 - Una sola máquina en el servidor: no escala horizontalmente en esta etapa.
 - El cliente escribe el monto en su app; si se equivoca, lo arreglan entre
   ellos (Marchante no reembolsa ni corrige montos).
@@ -385,6 +438,10 @@ reutilizó código de otros proyectos. Lo que sí es de terceros:
 - [Fly.io](https://fly.io): el servidor y la base de datos PostgreSQL
   administrada.
 - WhatsApp (`wa.me`) solo cuando el celular no tiene menú de compartir.
+- [ElevenLabs](https://elevenlabs.io): la voz del Chalán se generó con su
+  texto a voz (**voz generada con inteligencia artificial**), voz «JavierVite -
+  Serious & Friendly», modelo `eleven_v4`. Solo se usa al generar los
+  archivos; la app no lo llama.
 
 **Bibliotecas del backend** (`backend/pyproject.toml`): FastAPI, Starlette,
 Uvicorn, SQLAlchemy, asyncpg, Alembic, Pydantic y pydantic-settings, httpx,
