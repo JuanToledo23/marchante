@@ -1,6 +1,7 @@
 import { QRCodeSVG } from "qrcode.react";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import PrivacyFooter from "../components/PrivacyFooter";
 import { ApiError, api, type PublicStall } from "../lib/api";
 import NotFound from "./NotFound";
 
@@ -61,6 +62,7 @@ export default function QrPage() {
       {stall.account_holder_name && (
         <p className="qr-holder">El pago aparecerá a nombre de {stall.account_holder_name}</p>
       )}
+      <PrivacyFooter />
     </main>
   );
 }

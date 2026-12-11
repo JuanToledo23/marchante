@@ -48,10 +48,17 @@ async def public_stall(
     stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
     if stall is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
+    # Public: the QR page and the poster. Only these fields, never a token.
+    # SPEC 04 section 4.3 lists name, QR, holder, pilón on and N; the minimum
+    # purchase is added so a poster never promises a pilón for purchases that do
+    # not count (DECISIONS G16).
     return {
         "name": stall.name,
         "qr_string": stall.qr_string,
         "account_holder_name": stall.account_holder_name,
+        "pilon_enabled": stall.pilon_enabled,
+        "pilon_every": stall.pilon_every,
+        "pilon_min_centavos": stall.pilon_min_centavos,
     }
 
 

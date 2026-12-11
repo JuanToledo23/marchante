@@ -22,6 +22,9 @@ export const SWITCH_CONTROL_URL = `http://127.0.0.1:${SWITCH_CONTROL_PORT}`;
 export const E2E_DATABASE = "marchante_e2e";
 export const ADMIN_TOKEN = "e2e-admin-token";
 export const PEY_API_KEY = "e2e-pey-api-key";
+/** The demo stall the home page links to (SPEC 04 section 4.2). Created by home.spec. */
+export const DEMO_STALL_PUBLIC_ID = "e2eDEMO1";
+export const DEMO_CAJA_TOKEN = "e2e-demo-caja-token-0000";
 export const WEBHOOK_SECRET = "whsec_" + Buffer.from("e2e-only-webhook-secret-32bytes!").toString("base64");
 
 /** Environment for the backend under test. Overrides anything in the developer's .env. */
@@ -37,4 +40,6 @@ export const backendEnv: Record<string, string> = {
   SSE_HEARTBEAT_SECONDS: "5",
   // Payment recovery runs against the pey stub every 2 s, so a test can watch it.
   RECONCILE_INTERVAL_SECONDS: "2",
+  DEMO_STALL_PUBLIC_ID,
+  DEMO_CAJA_TOKEN,
 };

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 import { ADMIN_TOKEN } from "./env";
 import { armPeyFailure, countRows, expectMobileAcceptance, shoot } from "./support";
 
@@ -40,6 +40,12 @@ test("a good token creates a stall with relative QR and Caja links", async ({ pa
   const cajaHref = await card.getByRole("link", { name: "Caja (privado)" }).getAttribute("href");
   expect(qrHref).toMatch(/^\/qr\/[\w-]{8}$/);
   expect(cajaHref).toMatch(/^\/caja\/[\w-]{22}$/);
+  // The fourth link: the stall's printable poster (SPEC 04 section 4.3).
+  const posterHref = await card.getByRole("link", { name: "Cartel" }).getAttribute("href");
+  expect(posterHref).toBe(qrHref!.replace("/qr/", "/cartel/"));
+  for (const link of await card.getByRole("link").all()) {
+    expect(await link.getAttribute("rel")).toBe("noopener noreferrer");
+  }
   await expect(page.getByLabel("Nombre del puesto")).toHaveValue("");
   await expectMobileAcceptance(page);
   await shoot(page, "admin-created");

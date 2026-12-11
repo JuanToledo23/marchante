@@ -195,14 +195,17 @@ function StallList({ stalls, highlight }: { stalls: AdminStall[]; highlight?: st
           <li key={s.public_id} className={`card${s.public_id === highlight ? " new" : ""}`}>
             <strong>{s.name}</strong>
             {/* Relative links: they follow the host and port this page is open on. */}
-            <a href={s.qr_path} target="_blank" rel="noreferrer">
+            <a href={s.qr_path} target="_blank" rel="noopener noreferrer">
               Página del QR
             </a>
-            <a href={s.caja_path} target="_blank" rel="noreferrer">
+            <a href={s.caja_path} target="_blank" rel="noopener noreferrer">
               Caja (privado)
             </a>
-            <a href={s.owner_path} target="_blank" rel="noreferrer">
+            <a href={s.owner_path} target="_blank" rel="noopener noreferrer">
               Dueño (privado)
+            </a>
+            <a href={`/cartel/${s.public_id}`} target="_blank" rel="noopener noreferrer">
+              Cartel
             </a>
           </li>
         ))}

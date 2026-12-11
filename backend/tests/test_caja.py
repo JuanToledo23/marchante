@@ -49,6 +49,10 @@ async def test_public_stall_has_no_secrets(client):
         "name": "Pollería Doña Mari",
         "qr_string": '{"TYP":20,"v":{"DEV":"x"}}',
         "account_holder_name": None,
+        # Stage 4: the poster may say whether the pilón is on and its N (SPEC 04 section 4.3).
+        "pilon_enabled": True,
+        "pilon_every": 5,
+        "pilon_min_centavos": None,
     }
 
 

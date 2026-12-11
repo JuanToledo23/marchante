@@ -1006,3 +1006,636 @@ button {
   margin-top: 0;
   padding-top: 0;
 }
+
+/* --- Links that look like buttons (home page demo) --------------------------- */
+
+a.button-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+  padding: 0.75rem 1.25rem;
+}
+
+/* --- Privacy line under the QR page and the poster ---------------------------- */
+
+.privacy-footer {
+  color: var(--muted);
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.privacy-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
+/* --- Home page (SPEC 04 section 4.1) ------------------------------------------ */
+
+.home {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.home-hero {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 2.5rem 1rem 2rem;
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+}
+
+.home-brand {
+  font-size: 3rem;
+  letter-spacing: -0.02em;
+  color: var(--green);
+}
+
+.home-tagline {
+  margin-top: 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.home-lead {
+  margin-top: 1rem;
+  font-size: 1.125rem;
+  color: var(--muted);
+  max-width: 34rem;
+}
+
+/* The Caja's own last-payment card, drawn as a phone. */
+.home-caja-example {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.example-screen {
+  width: min(300px, 100%);
+  border: 3px solid var(--fg);
+  border-radius: 34px;
+  padding: 1.5rem 1.25rem 1.75rem;
+  background: var(--card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  box-shadow: 0 18px 40px -24px rgba(20, 20, 20, 0.45);
+}
+
+.example-status {
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 0.2rem 0.8rem;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  margin-bottom: 0.75rem;
+}
+
+.example-amount {
+  font-size: 3.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.example-meta {
+  font-size: 1.25rem;
+  color: var(--muted);
+}
+
+.example-markers {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.example-markers span {
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  border: 3px solid var(--green-dark);
+}
+
+.example-markers span.filled {
+  background: var(--green-dark);
+}
+
+.example-progress {
+  font-weight: 700;
+}
+
+.home-caja-example figcaption {
+  text-align: center;
+  max-width: 22rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.example-label {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.home-caja-example q {
+  font-style: italic;
+}
+
+.home-main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+.home-section {
+  padding: 2.5rem 0;
+  border-top: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.home-section h2 {
+  font-size: 1.75rem;
+  letter-spacing: -0.01em;
+}
+
+.home-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+
+.home-steps li {
+  position: relative;
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: 20px;
+  padding: 1.25rem 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.75rem;
+}
+
+.home-steps .drawing {
+  width: 96px;
+  height: 96px;
+  color: var(--fg);
+}
+
+.step-drawings {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.step-number {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-benefits,
+.home-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.home-benefits li {
+  position: relative;
+  padding: 1rem 1rem 1rem 3.25rem;
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: 16px;
+}
+
+/* A check mark drawn with borders: shape, not color, says "yes". */
+.home-benefits li::before {
+  content: "";
+  position: absolute;
+  left: 1.15rem;
+  top: 1.2rem;
+  width: 0.55rem;
+  height: 1rem;
+  border: solid var(--green-dark);
+  border-width: 0 4px 4px 0;
+  transform: rotate(45deg);
+}
+
+.home-facts li {
+  padding-left: 1.25rem;
+  border-left: 4px solid var(--green);
+}
+
+.home-facts a,
+.privacy p a,
+.privacy li a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  overflow-wrap: anywhere;
+}
+
+.home-demo {
+  background: var(--green-soft);
+  border: 2px solid var(--green);
+  border-radius: 24px;
+  padding: 1.5rem 1.25rem;
+  margin: 1rem 0 2.5rem;
+}
+
+.demo-steps {
+  margin: 0;
+  padding-left: 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.demo-warning {
+  background: var(--card);
+  border: 3px solid var(--amber);
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+}
+
+.demo-warning strong {
+  color: var(--amber);
+}
+
+.demo-actions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.home-footer {
+  background: var(--fg);
+  color: #fff;
+  padding: 2rem 1rem calc(2rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.5rem;
+}
+
+.home-footer a {
+  color: #fff;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.home-footer-brand {
+  font-weight: 800;
+  font-size: 1.5rem;
+}
+
+@media (min-width: 760px) {
+  .home-hero {
+    grid-template-columns: 1.2fr 1fr;
+    padding-top: 4rem;
+    padding-bottom: 3rem;
+  }
+
+  .home-brand {
+    font-size: 4rem;
+  }
+
+  .home-tagline {
+    font-size: 2.25rem;
+  }
+
+  .home-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .home-benefits {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .demo-actions {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .home-demo {
+    padding: 2rem;
+  }
+}
+
+/* --- Privacy notice (SPEC 04 section 4.4) -------------------------------------- */
+
+.privacy {
+  max-width: 720px;
+  gap: 1.25rem;
+  padding-bottom: 3rem;
+}
+
+.privacy section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.privacy ul,
+.privacy ol {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.privacy a {
+  overflow-wrap: anywhere;
+}
+
+.privacy .eyebrow a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
+.privacy-date {
+  color: var(--muted);
+}
+
+/* --- Poster (SPEC 04 section 4.3) ----------------------------------------------
+ * Black on white so a black-and-white printer loses nothing. On screen it is a
+ * preview with one button; on paper it is exactly one US Letter page.
+ */
+
+.poster-screen {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.poster-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.poster {
+  background: #fff;
+  color: #000;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 1.5rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1rem;
+}
+
+.poster-name {
+  font-size: 2.25rem;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.poster-name.long {
+  font-size: 1.75rem;
+}
+
+.poster-name.very-long {
+  font-size: 1.4rem;
+}
+
+.poster-pay {
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.poster-qr svg {
+  display: block;
+  width: min(400px, 80vw);
+  min-width: 280px;
+  height: auto;
+}
+
+.poster-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.poster-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: left;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.poster-steps .drawing {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  color: #000;
+}
+
+.poster-steps b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8em;
+  height: 1.8em;
+  margin-right: 0.35em;
+  border: 3px solid #000;
+  border-radius: 50%;
+}
+
+.poster-pilon {
+  border: 3px solid #000;
+  border-radius: 14px;
+  padding: 0.75rem 1rem;
+  width: 100%;
+}
+
+.poster-pilon-line {
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.poster-pilon-how,
+.poster-holder {
+  color: #000;
+}
+
+.poster-footer .privacy-footer {
+  color: #000;
+}
+
+@media (min-width: 640px) {
+  .poster {
+    padding: 2rem;
+  }
+
+  .poster-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .poster-steps li {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .poster-step-text b {
+    display: flex;
+    margin: 0 auto 0.35rem;
+  }
+}
+
+@media print {
+  .screen-only {
+    display: none !important;
+  }
+
+  .privacy-footer,
+  .privacy-footer a {
+    color: #000;
+    font-size: 10pt;
+    font-weight: 400;
+    text-decoration: none;
+    min-height: 0;
+  }
+
+  .qr-page .privacy-footer {
+    margin-top: 6mm;
+  }
+
+  /* The poster is its own named page: US Letter, portrait. */
+  @page poster {
+    size: letter portrait;
+    margin: 10mm;
+  }
+
+  .poster-screen {
+    page: poster;
+    max-width: none;
+    padding: 0;
+    gap: 0;
+  }
+
+  .poster {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    gap: 4mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .poster-name {
+    font-size: 36pt;
+  }
+
+  .poster-name.long {
+    font-size: 28pt;
+  }
+
+  .poster-name.very-long {
+    font-size: 21pt;
+  }
+
+  .poster-pay {
+    font-size: 26pt;
+  }
+
+  .poster-qr svg {
+    width: 110mm;
+    min-width: 0;
+  }
+
+  .poster-steps {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5mm;
+  }
+
+  .poster-steps li {
+    flex-direction: column;
+    text-align: center;
+    font-size: 17pt;
+    line-height: 1.2;
+    gap: 2mm;
+  }
+
+  .poster-step-text b {
+    display: flex;
+    margin: 0 auto 1.5mm;
+  }
+
+  .poster-steps .drawing {
+    width: 26mm;
+    height: 26mm;
+  }
+
+  .poster-pilon {
+    border-width: 2pt;
+    padding: 3mm 5mm;
+  }
+
+  .poster-pilon-line {
+    font-size: 20pt;
+  }
+
+  .poster-pilon-how {
+    font-size: 12pt;
+  }
+
+  .poster-holder {
+    font-size: 13pt;
+  }
+
+  /* A very long name or holder: QR 100 mm (still over 9 cm), smaller type. */
+  .poster.tight {
+    gap: 3mm;
+  }
+
+  .poster.tight .poster-qr svg {
+    width: 100mm;
+  }
+
+  .poster.tight .poster-name.very-long {
+    font-size: 19pt;
+  }
+
+  .poster.tight .poster-holder {
+    font-size: 11pt;
+  }
+}

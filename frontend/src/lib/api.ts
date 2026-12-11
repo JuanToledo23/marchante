@@ -32,7 +32,13 @@ export interface PublicStall {
   name: string;
   qr_string: string;
   account_holder_name: string | null;
+  pilon_enabled: boolean;
+  pilon_every: number;
+  /** Minimum purchase that counts for the pilón, or null when every purchase counts. */
+  pilon_min_centavos: number | null;
 }
+
+export type PublicDemo = { enabled: false } | { enabled: true; caja_path: string; qr_path: string };
 
 export interface AdminStall {
   public_id: string;
@@ -70,6 +76,8 @@ export const api = {
     }),
   ownerSummary: (ownerToken: string, period: Period) =>
     request<Summary>(`/api/owner/${encodeURIComponent(ownerToken)}/summary?period=${period}`),
+  publicDemo: () => request<PublicDemo>("/api/public/demo"),
+  publicSite: () => request<{ host: string }>("/api/public/site"),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
   cajaStall: (token: string) => request<{ name: string }>(`/api/caja/${encodeURIComponent(token)}`),
   cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import path from "node:path";
 import { SCREENS_DIR, createStall, expectMobileAcceptance, shoot } from "./support";
 
@@ -13,6 +13,7 @@ test("QR page shows the stall, the QR and the instructions", async ({ page, requ
   await expect(page.getByText("Escanea desde la app de tu banco, escribe el monto y aprueba")).toBeVisible();
   await expect(page.getByText("El pago aparecerá a nombre de María López")).toBeVisible();
   await expect(page).toHaveTitle("Pollería Doña Mari · Marchante");
+  await expect(page.locator(".privacy-footer")).toHaveText(/^Marchante · Aviso de privacidad: [\w.:-]+\/privacidad$/);
   await expectMobileAcceptance(page, { primaryActions: 0 });
   await shoot(page, "qr");
 
