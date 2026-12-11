@@ -730,3 +730,270 @@ Noted and accepted, not changed:
 - **F35. The e2e seeds are relative to the database clock;** a run during the
   first minute after midnight (or a Monday, the 1st, or January 1) can see
   "today" payments as yesterday's. The backend tests use a fixed calendar.
+
+
+---
+
+# DECISIONS — Stage 4 (Marchante entrega)
+
+Choices made where SPEC 04 was silent or ambiguous, the legal sources of the
+privacy notice, what could not be verified, and ADR-17 to ADR-19.
+
+## G. Stage 4
+
+### G.1 Decisions recorded by the spec (ADR-17 to ADR-19)
+
+- **ADR-17, no-referrer everywhere.** Private links are keys in a URL; a single
+  outbound navigation with a Referer would hand one over. A site-wide
+  `Referrer-Policy: no-referrer` header (plus the existing meta tag, B29) is
+  simpler and safer than auditing each link. Every outbound link also carries
+  `rel="noopener noreferrer"`, and e2e tests follow the WhatsApp fallback (new
+  tab and same tab) and the GitHub link and assert no `Referer` is sent.
+- **ADR-18, deletion by unlinking.** `scripts/forget_payer.py` deletes the
+  payer's `payer_stall_stats` rows and gives each of their payments a random
+  fingerprint of its own, so amounts, payment counts and pilones stay true for
+  the merchant while the payments can no longer be linked to each other or to
+  the payer. The payer supplies the account number once; it is read from
+  standard input and never stored.
+- **ADR-19, the demo is a real stall.** The jury opens the same Caja and QR a
+  merchant uses and pays a real one-centavo charge, instead of a simulation.
+
+### G.2 Privacy notice: legal sources (read 2026-12-10)
+
+- **Law:** *Ley Federal de Protección de Datos Personales en Posesión de los
+  Particulares*, "Nueva Ley publicada en el Diario Oficial de la Federación el
+  20 de marzo de 2025", consolidated text "Última reforma publicada DOF
+  14-11-2025": <https://www.diputados.gob.mx/LeyesBiblio/pdf/LFPDPPP.pdf>.
+  Transitorio Segundo abrogates the 2010 law. Transitorio Primero: in force
+  "al día siguiente de su publicación".
+- **Authority:** Art. 2 XV, "Secretaría: Secretaría Anticorrupción y Buen
+  Gobierno"; complaints go "ante la Secretaría" (Art. 40). INAI's files passed
+  to it (transitorios). gob.mx release of 12 May 2025:
+  <https://www.gob.mx/buengobierno/prensa/inician-trabajos-autoridades-garantes-federales-de-acceso-a-la-informacion-y-proteccion-de-datos-personales>.
+- **What the notice must contain (Art. 15):** identity and domicile of the
+  responsible; the data processed, identifying sensitive data; purposes,
+  distinguishing those that need consent; options to limit use or disclosure;
+  how to exercise ARCO rights; how changes to the notice are communicated.
+  Art. 7: the notice must say how to revoke consent. The notice covers each
+  part with the sections the spec asked for.
+- **Personal data (Art. 2 V)** includes indirectly identifiable data, so the
+  fingerprint is personal data (as ADR-7 already said). **Sensitive data (Art.
+  2 VI)** lists origin, health, beliefs, political opinions, sexual preference;
+  nothing Marchante stores is in that list. The notice still does not say so:
+  see the next paragraph.
+- **No "dato sensible" sentence (Juan's review).** The first draft said
+  "Ninguno de estos datos es un dato sensible." Juan removed it before the
+  commit: it is a legal conclusion that only a lawyer can confirm (Art. 2 VI
+  is not a closed list, and Art. 7 treats financial data separately). The
+  notice keeps the fact, "Nunca guardamos tu nombre, tu teléfono ni tu
+  domicilio", and a unit test keeps the word "sensible" out of it.
+- **ARCO deadline (Art. 31):** answer within "veinte días", and Art. 2 VIII
+  defines "Días: Días hábiles"; hence "20 días hábiles".
+- **Processors:** the 2025 law defines "persona encargada" (Art. 2 XII) and
+  excludes it from "transferencia" (Art. 2 XX); pey and Fly.io are named as
+  processors anyway, as the spec asks.
+
+### G.3 Could not verify (kept out of the notice)
+
+- **The DOF original.** dof.gob.mx timed out on every request; dates come from
+  the Cámara de Diputados consolidated text above.
+- **The responsible's domicile (Art. 15 I).** The law asks for it; Juan's
+  address is not in the repository and was not invented. **Juan must add a
+  domicile (or a lawyer must say how to satisfy it) before a commercial
+  launch.**
+- **Express consent for financial data (Art. 7).** "Los datos financieros o
+  patrimoniales requerirán el consentimiento expreso… salvo las excepciones…
+  de los artículos 9 y 36". Whether a fingerprint of the paying account, bank
+  and amount are "financial data" here, and whether an exception applies
+  (Art. 9 IV, a legal relationship with the responsible), needs a lawyer. The
+  notice states no legal basis rather than claim one.
+- **Which purposes need consent (Art. 15 III).** All three purposes are needed
+  for the service the merchant uses; whether the law treats them as not
+  requiring consent was not verified, so the notice does not classify them.
+- **A new Reglamento.** None found; the 2011 Reglamento is still listed, but it
+  was issued under the abrogated law.
+- **An SABG page for private parties' data protection.** None found, so the
+  notice names the authority without a link.
+- **Backups.** Fly Managed Postgres backup retention was not checked; the
+  notice says only that backups "pueden conservar los datos anteriores por un
+  tiempo".
+- **Log retention.** How long Fly keeps access logs (visitors' addresses) was
+  not checked; the notice gives no period.
+
+### G.4 Choices not specified by SPEC 04
+
+**Hardening**
+
+- **G1. The headers are one plain ASGI wrapper around the whole FastAPI app**
+  (`app.main.app = SecurityHeaders(create_app())`), not a Starlette
+  middleware: Starlette's `ServerErrorMiddleware` is always outermost, so a 500
+  it writes would otherwise skip user middleware. The wrapper also covers SSE
+  and static files.
+- **G2. CSP:** `default-src 'self'; script-src 'self'; style-src 'self';
+  img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self';
+  worker-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none';
+  form-action 'self'; frame-ancestors 'none'`. **No `data:`**: the QR is inline
+  SVG and every icon is a file, so nothing needs one. React's inline styles
+  (bar widths, `--chars`) go through the CSSOM, which `style-src 'self'`
+  allows. Every e2e test fails on any CSP violation (`e2e/fixtures.ts`), which
+  is how "the app still works under the CSP" is verified.
+- **G3. HSTS** is `max-age=31536000; includeSubDomains` (no `preload`: that is
+  a commitment for the whole domain, which is Fly's).
+- **G4. `X-Robots-Tag: noindex, nofollow`** on `/caja/`, `/dueno/`, `/admin`,
+  `/api/`, `/webhooks/`, `/qr/` and `/cartel/`. The robots meta tag is added
+  **by the server** into the HTML of those pages (the SPA has one
+  `index.html`), so it does not depend on JavaScript. `robots.txt` allows
+  `/$`, `/privacidad$` and the static assets the home page needs to render,
+  and disallows the rest.
+- **G5. `Cache-Control: no-store`** on every `/api` response (replacing the
+  SSE stream's `no-cache`) and on the HTML of `/caja/`, `/dueno/` and
+  `/admin`. Other HTML keeps `no-cache`.
+- **G6. Admin limiter:** failures per IP in a sliding 10-minute window; the
+  10th failure blocks the address for 10 minutes, during which even the right
+  token gets 429 (otherwise the block would not slow a guesser). A success
+  clears the address's failures. A missing token counts as a failure. The
+  address is `Fly-Client-IP` (Fly's proxy sets it) or the peer address. At
+  most 10,000 addresses are tracked; older entries are pruned first. The
+  comparison is `hmac.compare_digest` through `security.tokens_match`.
+- **G7. Dependency audit (2026-12-10).** `npm audit --omit=dev`: 0. `npm
+  audit` (dev): 3 advisories in `vitest` 3 (`@vitest/mocker`, `tinypool`, two
+  critical), fixed by upgrading to **vitest 5.1.2**; `vite.config.ts` now
+  imports `defineConfig` from `vitest/config`. This closes D15. `pip-audit`
+  2.10.1 over the locked backend requirements, with and without dev groups:
+  no known vulnerabilities. Nothing remains.
+
+**Public page and demo**
+
+- **G8. `GET /api/public/demo`** is enabled only when both settings are set
+  **and name the same stall** (public id and Caja token of one row). It
+  returns `caja_path` and `qr_path`, never the owner path. While it loads, or
+  if it fails, the home page has no demo section. The demo stall's Caja token
+  is public by design (ADR-19); `.env.example` says to use a stall created only
+  for the demo.
+- **G9. `GET /api/public/site`** returns APP_BASE_URL's host, for the poster's
+  and QR page's "Aviso de privacidad: {host}/privacidad". A separate endpoint
+  keeps the public stall endpoint to the stall's own fields (G16). Until it
+  answers, the page's own host is shown.
+- **G10. The home page's visual is the Caja's own last-payment card** (amount,
+  bank, time, pilón markers, "3 de 5") drawn in HTML and labelled "Ejemplo de
+  la pantalla de la Caja", with the sentence the Caja would say. It is an
+  illustration, not a payment, and creates nothing.
+- **G11. Wording of the money flow.** "El pago va directo a la cuenta bancaria
+  ligada al código; Marchante no mueve ni guarda dinero. En la demostración,
+  esa cuenta es la de pruebas de pey." Every QR is created without
+  `bankAccountId`, so it pays into the account tied to the API key; a first
+  draft said "la cuenta del puesto", which the review showed is not true today
+  (H1). The tagline, title and descriptions say "con el código de tu puesto",
+  since only payments to that code are announced (H6). "La demostración
+  cobra…" is shown only when a demo exists; otherwise the page says how real
+  tests are run (H10).
+- **G12. Open Graph:** `og:type`, `og:site_name`, `og:locale`, `og:title`,
+  `og:description` in `index.html`. No `og:image` or `og:url`, which need an
+  absolute URL that the static build does not know.
+- **G13. Drawings** are inline SVG strokes in `currentColor`, with no `<text>`
+  (a "$" is drawn), `aria-hidden`, always next to words saying the same.
+
+**Poster**
+
+- **G14. `GET /api/stalls/{public_id}` gained `pilon_enabled` and
+  `pilon_every`**, the two fields SPEC 04 allows. The stage 1 test that pins
+  that response's exact fields was updated to include them; it still asserts
+  no token or QR id is exposed.
+- **G15. Paper:** a named page, `@page poster { size: letter portrait; margin:
+  10mm }`, so the QR page keeps its own print rule. QR 110 mm wide, level M,
+  4-module quiet zone (`marginSize={4}`); with a name of 48+ characters or a
+  holder of 60+, the poster is "tight": QR 100 mm and smaller type. The e2e
+  test measures the QR at 9 cm or more under print media and asserts one
+  Letter page (612 × 792 pt) in the PDF, including the worst case the admin
+  accepts (80-character all-caps name, 120-character holder, a minimum
+  purchase on), and that the name is never clipped. Every printed element
+  computes to pure black (asserted); lines are 2-3 pt.
+- **G16. Pilón on the poster:** "Cada {N} compras, tu pilón." with N in
+  digits (read at a glance), plus "Sin registrarte: contamos las compras que
+  pagas aquí desde la misma cuenta." **Deviation from SPEC 04 §4.3:** the
+  public stall endpoint also returns `pilon_min_centavos`, and the line becomes
+  "Cada {N} compras de $50 o más, tu pilón." Without it a stall with a minimum
+  would print a promise that is false for small purchases (H5). The minimum is
+  not private: the vendor tells customers anyway. Nothing else was added.
+- **G17. No CoDi or bank logos.** "Paga aquí con CoDi" is plain text: the rules
+  for using those marks are not confirmed.
+- **G18. Screen preview:** the poster at phone width (steps stacked), one
+  primary action **Imprimir** (`window.print()`); the toolbar is `screen-only`.
+  Loading, not found and error with **Reintentar** follow the QR page.
+
+**Privacy notice and deletion**
+
+- **G19. The responsible's name, e-mail and the notice date** live only in
+  `frontend/src/lib/privacyContact.ts` (a unit test asserts no other source
+  file contains them). The notice date is the version date, 10 December 2026.
+- **G20. The notice lists what is actually stored:** fingerprint, bank,
+  amount, date and time, tracking key without account numbers, the technical
+  fields of pey's notice kept in the redacted payload (transaction id, account
+  type), and each payer's purchase count per stall. Retention: none is
+  implemented, so it says "mientras el puesto use Marchante, y se borran
+  cuando lo pides".
+- **G21. `forget_payer.py` details.** Reads one line from a pipe, or a hidden
+  prompt (`getpass`) on a terminal; keeps only digits. Dry run by default;
+  `--apply` runs in one transaction, locking the payer's payments. It also sets
+  every tracking-key field to null inside the stored payload of every webhook
+  event of those transactions, matched by link **or** by `transactionId`, so a
+  redelivery stored as `duplicate` (no payment points to it) is cleaned too
+  (H3). Input that is not an 18-digit CLABE with a valid check digit is still
+  processed (pey may relay card-based accounts, B7) but prints a warning on
+  stderr, so a typo is not mistaken for "no data" (H7). It **keeps `pey_transaction_id`**:
+  recovery uses it to know a payment is stored and would otherwise import it
+  again under the payer's real fingerprint. New fingerprints are 64 random hex
+  characters, the same shape as real ones. Output is per stall public id
+  (public) and counts; never the account number or a fingerprint. A later
+  payment from the same account starts a new count from one (tested).
+- **G22. After `--apply` the owner's "Clientes"** counts each unlinked payment
+  as a separate customer; amounts, payment counts, pilones and the breakdown
+  are unchanged (tested against the summary query). One random value per
+  stall instead of per payment would keep "Clientes" exact but keep the
+  payments linked to each other, which SPEC 04 and ADR-18 rule out. The notice
+  promises only that the payments keep adding up in what the stall received.
+
+### G.5 Independent review
+
+Before presenting, the stage 4 work was reviewed by a reviewer that did not
+write it, asked to read every public sentence, look for a way a private token
+leaves the site, and check the poster in black and white. It found no token
+leak (Referer, logs, meta tags, public endpoints, robots.txt, caching, demo
+endpoint, window.open). What it found and what changed, each with a test:
+
+- **H1. "El dinero va directo a la cuenta del puesto" was not true today**
+  (every QR uses the API key's account). Reworded (G11); a unit test rejects
+  the old sentence.
+- **H2. The notice overclaimed deletion.** "Ya no se pueden relacionar" is
+  false while pey keeps the transaction (with the payer's account) and backups
+  exist. It now says Marchante stops relating them, pey keeps its own record,
+  backups may hold earlier data for a while, and retention says "se desligan"
+  rather than "se borran". Asserted in `privacy.test.tsx`.
+- **H3. Duplicate webhook events kept the tracking key after `--apply`.** Fixed
+  (G21); `test_apply_scrubs_duplicate_events_no_payment_points_to`.
+- **H4. The deletion e-mail.** The notice now says the e-mail reaches Gmail
+  (Google) and is deleted once the request is handled. **This is a commitment
+  Juan must keep by hand.**
+- **H5. A poster could promise a pilón for purchases under the minimum.** Fixed
+  (G16), unit and e2e tests.
+- **H6. "Cada pago que te hacen"** overclaimed; now "Cada pago con el código de
+  tu puesto". Unit test rejects the old tagline.
+- **H7. A mistyped account number looked like "no data".** Warning added (G21).
+- **H8. Poster name could be clipped** by a print `max-height`; removed, the
+  tight variant added, worst case tested (G15).
+- **H9. The home quote could drift from what the Caja says.** It is now built
+  with the Caja's own `paymentText` (unit test).
+- **H10. "La demostración cobra…" showed without a demo** (G11, unit test).
+- **H11. Limiter:** a comment on trusting `Fly-Client-IP` (set by Fly's proxy);
+  pruning limited to once a second (`test_limiter_prunes_at_most_once_a_second`).
+- **H12. Page visitors' IP addresses** in the server's logs are now mentioned
+  in one sentence of the notice (moves the G.3 item into the notice).
+- **H13. README's live demo line** now says the "Pruébalo" section appears
+  once the demo stall is configured.
+
+Noted and accepted, not changed: `Disallow: /` in robots.txt means crawlers
+never fetch private pages to read their `noindex` (a linked URL could be
+listed by address alone; the header and the 128-bit tokens make that
+harmless); the vitest 3 → 5 upgrade is a major version of a test-only tool,
+done because `npm audit` reported critical advisories (G7); old printed posters
+show an old rule after the owner changes it (README known limits).

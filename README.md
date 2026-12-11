@@ -1,7 +1,7 @@
 # Marchante
 
 Marchante hace que el celular de un puesto de mercado **diga en voz alta cada
-pago que recibe**. El cliente escanea un código QR fijo con la app de su
+pago que recibe con su código de Marchante**. El cliente escanea un código QR fijo con la app de su
 banco, escribe el monto y aprueba; segundos después, el celular del puesto
 dice, por ejemplo: «Recibiste ciento ochenta y siete pesos, de BBVA».
 
@@ -21,6 +21,14 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   dueño y la recuperación de pagos cuyo aviso se perdió.
 - **Etapa 3** (`SPEC_03_marchante_panel.md`): las ventas del puesto en la
   página del dueño, un resumen que se escucha y un reporte para WhatsApp.
+- **Etapa 4** (`SPEC_04_marchante_entrega.md`): la página pública con un puesto
+  de demostración, el cartel para imprimir, el aviso de privacidad con un
+  borrado que funciona, y el endurecimiento de seguridad.
+
+**Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
+puesto de demostración, la página principal muestra la sección «Pruébalo»: la
+Caja y el código de ese puesto, que cobran de verdad con la cuenta bancaria de
+pruebas de pey y cobros de un centavo (lo que pagas no se devuelve).
 
 ## Cobros reales con la API de pey
 
@@ -64,6 +72,13 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
 2. **Página del QR** (`/qr/{id}`): muestra el QR tal como lo entrega pey, con
    la instrucción «Escanea desde la app de tu banco, escribe el monto y
    aprueba». Se imprime en una sola hoja.
+   **Cartel** (`/cartel/{id}`, cuarto enlace en `/admin`): una hoja tamaño
+   carta, en blanco y negro, con el nombre del puesto, «Paga aquí con CoDi»,
+   el QR de 11 cm, tres pasos con dibujos («Abre la app de tu banco y
+   escanea», «Escribe el monto», «Aprueba»), «Cada 5 compras, tu pilón.»
+   cuando el pilón está encendido (con la compra mínima si el dueño puso una:
+   «Cada 5 compras de $50 o más, tu pilón.») y el titular de la cuenta. Sin
+   logotipos de bancos ni de CoDi.
 3. **Caja** (`/caja/{token}`): se abre en el celular del puesto y se toca una
    vez **Activar sonido** (los navegadores no permiten audio sin un toque).
    Desde ahí cada pago suena con una campanita y se dice en voz alta, uno por
@@ -102,6 +117,8 @@ Marchante no sabe qué es el pilón: lo decide y lo entrega el marchante. No hay
 lista de clientes, ni descuentos, ni puntos, ni forma de cambiar a mano el
 conteo de un cliente.
 
+## Privacidad
+
 **Privacidad del pagador.** pey envía la CLABE de quien paga. Marchante nunca
 la guarda ni la escribe en los logs: en memoria calcula una huella
 (HMAC-SHA256 con un secreto del servidor) y reemplaza la CLABE por
@@ -111,6 +128,48 @@ tablas y los logs capturados, incluso con una clave de rastreo que contiene la
 CLABE. La huella nunca sale del servidor: ni la API, ni las páginas, ni los
 logs la muestran. `scripts/audit_tracking_keys.py` revisa en producción las
 claves de rastreo guardadas antes de esta versión (solo imprime conteos).
+
+**Aviso de privacidad** (`/privacidad`, enlazado desde la página pública, la
+página del QR y el cartel): qué se guarda de quien paga, para qué, quién lo
+procesa (pey y Fly.io), cuánto tiempo y cómo pedir que se borre. Está escrito
+conforme a la Ley Federal de Protección de Datos Personales en Posesión de los
+Particulares publicada en el DOF el 20 de marzo de 2025; las fuentes están en
+`DECISIONS.md`.
+
+**Borrado que funciona.** `scripts/forget_payer.py` (en la imagen de Docker) lee
+la CLABE de la entrada estándar, nunca como argumento, calcula la huella en
+memoria y, con `--apply`, borra el conteo del pilón de esa cuenta y le pone a
+cada uno de sus pagos una huella aleatoria distinta, además de borrar su clave
+de rastreo. Los totales del dueño no cambian, pero los pagos ya no se pueden
+relacionar en Marchante entre sí ni con quien pagó (pey conserva su propio
+registro de cada operación, y las copias de respaldo de la base de datos
+pueden conservar lo anterior por un tiempo). Sin `--apply` solo dice qué
+haría. Solo imprime conteos:
+
+```bash
+fly ssh console -a marchante
+/venv/bin/python /app/scripts/forget_payer.py              # simulación: escribe la CLABE y Enter
+/venv/bin/python /app/scripts/forget_payer.py --apply      # hacerlo (opcional: --stall <id del QR>)
+```
+
+## Seguridad
+
+Los enlaces de la Caja y del dueño son llaves dentro de la dirección. Por eso:
+
+- Cada respuesta (páginas, API, errores, el flujo en vivo) lleva
+  `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, HSTS de un
+  año, `X-Frame-Options: DENY`, una `Content-Security-Policy` que solo permite
+  lo propio (sin scripts, estilos ni fuentes de terceros, sin analítica) y una
+  `Permissions-Policy` que apaga cámara, micrófono, ubicación y pagos.
+- Los enlaces que salen del sitio llevan `rel="noopener noreferrer"`; una prueba
+  sigue el reporte de WhatsApp desde la página del dueño y comprueba que no se
+  envía `Referer`.
+- La Caja, el dueño, `/admin`, el QR, el cartel y la API dicen `noindex` (en
+  el encabezado y en la página); `robots.txt` solo permite `/` y
+  `/privacidad`. Las páginas privadas y la API no se guardan en caché.
+- Tras 10 tokens de administrador equivocados en 10 minutos desde una misma
+  dirección, `/api/admin` responde 429 durante 10 minutos. El token se compara
+  en tiempo constante.
 
 ## Ventas: lo que ve el dueño
 
@@ -232,8 +291,21 @@ nueva, y montos muy grandes con un nombre de puesto largo a
 360 px. Las pruebas del backend comparan cada número con una consulta SQL
 independiente en los cuatro periodos y en los bordes de día, semana, mes y año.
 
+En la etapa 4 cubren: la página pública con y sin puesto de demostración (y
+con la API de la demostración caída), que la demostración lleva a una Caja que
+anuncia un pago firmado de un centavo y a su QR, el cartel (contenido, pilón
+encendido, apagado y con otra N, nombre muy largo, «Imprimir», un PDF de una
+sola hoja tamaño carta sin botón, el QR de 9 cm o más, todo en negro), el aviso
+de privacidad desde la página pública, el QR y el cartel, los encabezados de
+seguridad en cada tipo de respuesta, `robots.txt` y `noindex`, que no se envía
+`Referer` a WhatsApp ni a GitHub, y un análisis de accesibilidad con axe en
+cada página y estado. **Toda prueba extremo a extremo falla si el navegador
+reporta una violación de la Content-Security-Policy**, así que la voz, el audio,
+el flujo en vivo, el QR, la impresión y el reporte de WhatsApp están probados
+bajo la política real.
+
 Las capturas de pantalla (360×740 y 1280×800, más la primera pantalla del
-celular sin desplazarse) y el PDF de impresión del QR quedan en
+celular sin desplazarse) y los PDF de impresión del QR y del cartel quedan en
 `frontend/e2e-artifacts/screens/` (no se suben a git).
 
 ## Desplegar
@@ -270,7 +342,21 @@ en `DECISIONS.md`.
   anteriores no cuentan.
 - **La huella de la cuenta es un dato personal seudónimo**: no permite
   conocer la CLABE, pero identifica de forma estable a quien paga en cada
-  puesto. El aviso de privacidad llega en la etapa 4.
+  puesto. Por eso existen el aviso de privacidad y el borrado.
+- **El aviso de privacidad está escrito de buena fe para la demostración** y
+  debe revisarlo un abogado antes de un lanzamiento comercial. Le falta, por
+  ejemplo, el domicilio del responsable que pide la ley (`DECISIONS.md`).
+- No hay un plazo automático de borrado: los datos se guardan mientras el
+  puesto use Marchante y se borran cuando quien pagó lo pide.
+- Si el dueño cambia la regla del pilón, los carteles ya impresos dicen la
+  regla anterior: hay que imprimir el cartel otra vez.
+- **Todos los QR se crean para la cuenta ligada a la llave de API de pey**
+  (hoy, la cuenta de pruebas de pey). Ligar cada puesto a su propia cuenta
+  bancaria espera la respuesta de pey sobre un integrador con varios
+  comercios.
+- La Caja del puesto de demostración es pública a propósito (la enlaza la
+  página principal): cualquiera puede verla y escuchar sus pagos. Debe ser un
+  puesto creado solo para la demostración.
 - Un pago que llega por la recuperación (porque su webhook se perdió) se
   cuenta cuando se guarda; si llega varios minutos tarde, su lugar en el
   conteo puede quedar después de compras más nuevas del mismo cliente.
@@ -286,3 +372,28 @@ en `DECISIONS.md`.
 - La recuperación de pagos depende de que la API de pey responda; si falla,
   espera y reintenta sola. pey no documenta un límite numérico de llamadas,
   solo un error de «límite alcanzado», que hace esperar a la recuperación.
+
+## Componentes previos
+
+Todo el código de este repositorio se escribió para este hackatón. No se
+reutilizó código de otros proyectos. Lo que sí es de terceros:
+
+**Servicios**
+- [pey](https://docs.pey.mx): la API que crea el QR de CoDi, procesa el cobro y
+  avisa con un webhook firmado.
+- CoDi, el esquema de cobros de Banco de México, a través de pey.
+- [Fly.io](https://fly.io): el servidor y la base de datos PostgreSQL
+  administrada.
+- WhatsApp (`wa.me`) solo cuando el celular no tiene menú de compartir.
+
+**Bibliotecas del backend** (`backend/pyproject.toml`): FastAPI, Starlette,
+Uvicorn, SQLAlchemy, asyncpg, Alembic, Pydantic y pydantic-settings, httpx,
+standardwebhooks, tzdata. Para las pruebas: pytest, pytest-asyncio y respx.
+
+**Bibliotecas del frontend** (`frontend/package.json`): React, React DOM,
+React Router y qrcode.react. Para construir y probar: Vite, TypeScript,
+Vitest, Playwright y axe-core (`@axe-core/playwright`).
+
+No se usa ninguna fuente, script, analítica ni rastreador de terceros en las
+páginas.
+
