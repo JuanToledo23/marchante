@@ -5,20 +5,43 @@
  * in a bright, busy market: high contrast, few elements, large type.
  */
 :root {
-  --bg: #fbfaf7;
-  --fg: #141414;
-  --muted: #474747; /* 8.9:1 on --bg */
-  --green: #0f6b3a; /* white text: 6.7:1 */
-  --green-dark: #0a4f2a;
-  --green-soft: #dcefe3;
-  --red: #a4231b; /* white text: 7.4:1 */
-  --red-soft: #fbe4e1;
-  --amber: #7a4f00; /* 7.1:1 on white */
-  --card: #ffffff;
-  --line: #d9d5cb;
+  /*
+   * The palette of the "rótulo de mercado" identity (SPEC 07 section 4.1),
+   * sampled from the brand board. Contrast (WCAG 2.1) of every pairing used:
+   * negro on crema 15.7:1, crema on verde profundo 5.6:1, negro on amarillo
+   * 9.5:1, negro on naranja 5.1:1. Naranja on crema is only 3.1:1, so orange
+   * is never used for text: it is decoration (borders, rules) only.
+   */
+  --naranja-mamey: #e46135;
+  --amarillo-calido: #edb544;
+  --verde-profundo: #326a51;
+  --crema: #f8f1df;
+  --negro: #181914;
+  /* Derived shades. */
+  --verde-oscuro: #1e4d38; /* links, pressed buttons: 8.6:1 on crema */
+  --verde-suave: #dde9da; /* tinted panels, black text on it: 14:1 */
+  --crema-clara: #fffbf2; /* cards on the cream page */
+  --gris: #4a4639; /* secondary text: 8.4:1 on crema */
+  --linea: #d9cfb8; /* rules and card borders, never text */
+  --gris-suave: #ebe4d2; /* empty bars, "off" switches */
+  --borde-fuerte: #6b6453; /* borders that must be seen (inputs, switches): 5.2:1 */
+
+  /* The names the pages use, mapped onto the palette. */
+  --bg: var(--crema);
+  --fg: var(--negro);
+  --muted: var(--gris);
+  --green: var(--verde-profundo);
+  --green-dark: var(--verde-oscuro);
+  --green-soft: var(--verde-suave);
+  --red: #a4231b; /* errors and "Sin conexión" only; crema text on it: 6.6:1 */
+  --red-soft: #f9e0d6;
+  --amber: #7a4f00; /* "Llegó sin conexión": 6.3:1 on crema */
+  --card: var(--crema-clara);
+  --line: var(--linea);
   --focus: #1d4ed8;
   color-scheme: light;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
   font-size: 18px;
   line-height: 1.4;
   color: var(--fg);
@@ -135,7 +158,7 @@ button {
   border: 0;
   border-radius: 14px;
   background: var(--green);
-  color: #fff;
+  color: var(--crema);
   font-size: 1.25rem;
   font-weight: 700;
   min-height: 64px;
@@ -202,14 +225,14 @@ button {
 }
 
 .status.waiting-net {
-  background: #ecebe6;
+  background: var(--gris-suave);
   color: var(--fg);
 }
 
 /* Unmissable from across the stall: the phone is not listening for payments. */
 .offline-banner {
   background: var(--red);
-  color: #fff;
+  color: var(--crema);
   border-radius: 18px;
   padding: 1rem;
   text-align: center;
@@ -347,9 +370,9 @@ button {
   font-size: 1.125rem;
   min-height: 52px;
   padding: 0.5rem 0.75rem;
-  border: 2px solid #8c887e;
+  border: 2px solid var(--borde-fuerte);
   border-radius: 10px;
-  background: #fff;
+  background: var(--crema-clara);
   color: var(--fg);
   width: 100%;
 }
@@ -546,8 +569,8 @@ button {
   min-height: 44px;
   padding: 0 0.75rem 0 0.35rem;
   border-radius: 999px;
-  border: 2px solid #5c5850;
-  background: #ecebe6;
+  border: 2px solid var(--borde-fuerte);
+  background: var(--gris-suave);
   color: var(--fg);
 }
 
@@ -556,15 +579,15 @@ button {
   padding: 0 0.35rem 0 0.75rem;
   border-color: var(--green-dark);
   background: var(--green);
-  color: #fff;
+  color: var(--crema);
 }
 
 .toggle-knob {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #fff;
-  border: 2px solid #5c5850;
+  background: var(--crema-clara);
+  border: 2px solid var(--borde-fuerte);
 }
 
 .toggle-state.on .toggle-knob {
@@ -603,9 +626,9 @@ button {
 }
 
 .stepper-button:disabled {
-  border-color: #8c887e;
-  background: #ecebe6;
-  color: #4f4b44;
+  border-color: var(--borde-fuerte);
+  background: var(--gris-suave);
+  color: var(--gris);
   cursor: default;
 }
 
@@ -651,7 +674,7 @@ button {
 
 .secondary:disabled {
   color: #2f3b33;
-  border-color: #8c887e;
+  border-color: var(--borde-fuerte);
   cursor: default;
 }
 
@@ -777,7 +800,7 @@ button {
 .period-button.selected {
   background: var(--fg);
   border-color: var(--fg);
-  color: #fff;
+  color: var(--crema);
   font-weight: 800;
 }
 
@@ -790,7 +813,7 @@ button {
   bottom: 7px;
   height: 4px;
   border-radius: 2px;
-  background: #fff;
+  background: var(--crema);
 }
 
 /* --- Ventas (SPEC 03 section 4.3) ------------------------------------------- */
@@ -965,7 +988,7 @@ button {
   grid-column: 1 / -1;
   height: 14px;
   border-radius: 7px;
-  background: #ecebe6;
+  background: var(--gris-suave);
   overflow: hidden;
 }
 
@@ -983,7 +1006,7 @@ button {
 
 .breakdown li.future .breakdown-bar {
   background: transparent;
-  border: 1px dashed #8c887e;
+  border: 1px dashed var(--borde-fuerte);
 }
 
 .best {
@@ -1210,7 +1233,7 @@ a.button-link {
   height: 2.5rem;
   border-radius: 50%;
   background: var(--green);
-  color: #fff;
+  color: var(--crema);
   font-weight: 800;
   font-size: 1.25rem;
   display: flex;
@@ -1295,7 +1318,7 @@ a.button-link {
 
 .home-footer {
   background: var(--fg);
-  color: #fff;
+  color: var(--crema);
   padding: 2rem 1rem calc(2rem + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -1305,7 +1328,7 @@ a.button-link {
 }
 
 .home-footer a {
-  color: #fff;
+  color: var(--crema);
   min-height: 48px;
   display: inline-flex;
   align-items: center;
@@ -1828,7 +1851,7 @@ a.button-link {
   min-width: 56px;
   min-height: 56px;
   border-radius: 14px;
-  border: 2px solid #5c5850;
+  border: 2px solid var(--borde-fuerte);
   background: var(--card);
   color: var(--fg);
   font-size: 1.75rem;
@@ -1890,4 +1913,21 @@ a.button-link {
 
 .renew .notice .renewed-note {
   margin-top: 0.5rem;
+}
+
+/* --- Stage 7: the "rótulo de mercado" identity (SPEC 07) ------------------------
+ * The sign-painter lettering exists only as the wordmark image. Decoration
+ * (double rules, corner flourishes) frames the public page's title and the
+ * poster's sheet, and never sits next to an amount, a QR or a primary button.
+ * Frames are borders and outlines, not shadows or backgrounds, so they print
+ * without the browser's "background graphics" option.
+ */
+
+/* Amounts: the plain font, bold, figures of equal width. */
+.last-amount,
+.sales-amount,
+.example-amount,
+.stepper-value,
+.figures dd {
+  font-feature-settings: "tnum" 1;
 }

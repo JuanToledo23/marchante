@@ -65,6 +65,15 @@ def test_csp_allows_only_what_the_app_uses():
     assert "http" not in CONTENT_SECURITY_POLICY  # no third-party origin
 
 
+def test_csp_keeps_fonts_and_images_on_this_site():
+    """SPEC 07: the self-hosted font and the brand images need nothing beyond 'self'."""
+    directives = dict(d.split(" ", 1) for d in CONTENT_SECURITY_POLICY.split("; "))
+    assert directives["font-src"] == "'self'"
+    assert directives["img-src"] == "'self'"
+    assert "data:" not in CONTENT_SECURITY_POLICY
+    assert "fonts.googleapis" not in CONTENT_SECURITY_POLICY
+
+
 async def test_headers_on_an_api_response(client):
     await make_stall()
     response = await client.get("/api/stalls/pubTEST1")
