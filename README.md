@@ -36,6 +36,8 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   de cada trabajador, que el dueño agrega, apaga o borra; renovar el enlace
   del dueño desde `/admin`; e instalar la Caja y la página del dueño como app,
   que abre aunque no haya internet y dice «Sin conexión».
+- **Etapa 7** (`SPEC_07_identidad.md`): la identidad visual, «rótulo de
+  mercado», en todas las pantallas, sin cambiar cómo funciona nada.
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
@@ -90,7 +92,8 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
    la instrucción «Escanea desde la app de tu banco, escribe el monto y
    aprueba». Se imprime en una sola hoja.
    **Cartel** (`/cartel/{id}`, cuarto enlace en `/admin`): una hoja tamaño
-   carta, en blanco y negro, con el nombre del puesto, «Paga aquí con CoDi»,
+   carta, con el letrero de Marchante arriba y un marco de rótulo alrededor
+   (sale bien también en blanco y negro), el nombre del puesto, «Paga aquí con CoDi»,
    el QR de 11 cm, tres pasos con dibujos («Abre la app de tu banco y
    escanea», «Escribe el monto», «Aprueba»), «Cada 5 compras, tu pilón.»
    cuando el pilón está encendido (con la compra mínima si el dueño puso una:
@@ -120,7 +123,7 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
    para que se reconozca aunque haya ruido. La sexta empieza otra vez en una.
 3. **La Caja dice cuántas lleva** («Lleva tres de cinco.») si el dueño lo deja
    encendido, y lo muestra en pantalla con círculos y «3 de 5». Cuando toca
-   pilón aparece una franja negra **¡Le toca su pilón!** hasta el siguiente
+   pilón aparece una franja amarilla con letras negras **¡Le toca su pilón!** hasta el siguiente
    pago. En la lista del día, cada compra contada dice «3/5» y la del pilón
    lleva la marca **Pilón**. Si un pago con pilón llegó sin conexión, se marca
    «Le tocaba pilón» para que el marchante lo arregle si el cliente sigue ahí.
@@ -317,6 +320,36 @@ Los números salen de la base de datos con unas cuantas consultas agregadas;
 con 50,000 pagos de un puesto, el resumen del año responde en menos de 300 ms
 (prueba automática).
 
+## Identidad: rótulo de mercado
+
+Marchante se ve como el letrero pintado a mano de un puesto de mercado, sin
+dejar de ser fácil para cualquiera:
+
+- **Las letras de rótulo solo existen como imagen**: el letrero «Marchante»
+  (naranja, contorno amarillo, sombra verde) y el ícono de la app (la M en un
+  cuadro verde). Todo lo demás, nombres de puesto y montos incluidos, va en
+  una sola letra clara, **Atkinson Hyperlegible Next**, servida desde el
+  propio sitio.
+- **Cinco colores**: naranja mamey, amarillo cálido, verde profundo, crema y
+  negro. Texto negro sobre crema; botones verdes con letra crema; el momento
+  del pilón, amarillo con letras negras. El naranja nunca es texto (no tiene
+  contraste suficiente sobre crema): solo adorna. Todo texto cumple WCAG AA
+  (`DECISIONS.md`, sección K).
+- **El QR siempre limpio**: negro sobre blanco, con su margen, sin nada
+  encima ni pegado. Los adornos (doble filete y esquinas) solo enmarcan el
+  título de la página pública y el cartel, nunca junto a un monto, un QR o un
+  botón principal.
+- **El cartel sale bien en blanco y negro**: en papel usa el letrero de un
+  solo color.
+
+Todos los archivos de la marca salen de una sola imagen,
+`brand/source/identidad-original.jpeg`, con un script que se puede volver a
+correr y da siempre los mismos archivos:
+
+```bash
+uv run --with pillow python scripts/build_brand_assets.py
+```
+
 ## Tecnología
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 16.
@@ -431,6 +464,14 @@ dos Cajas que reciben el mismo pago, el límite con altas simultáneas, que un
 dueño no ve ni cambia Cajas de otro puesto, la renovación con su límite de
 intentos y que «última vez» se escribe al conectar y no en cada petición.
 
+En la etapa 7 cubren: que los íconos y la imagen para compartir existen con
+su tamaño y que los manifiestos y el HTML los usan; que la imagen para
+compartir solo está en la página pública; que la fuente y el letrero vienen
+del propio sitio sin abrir la Content-Security-Policy; que el service worker
+trata la fuente y el letrero como cualquier archivo del build; y que el QR del
+cartel se lee desde la página dibujada, a color y en gris, en pantalla y en
+papel, sin que nada lo toque.
+
 Las capturas de pantalla (360×740 y 1280×800, más la primera pantalla del
 celular sin desplazarse) y los PDF de impresión del QR y del cartel quedan en
 `frontend/e2e-artifacts/screens/` (no se suben a git).
@@ -540,8 +581,22 @@ standardwebhooks, tzdata. Para las pruebas: pytest, pytest-asyncio y respx.
 
 **Bibliotecas del frontend** (`frontend/package.json`): React, React DOM,
 React Router y qrcode.react. Para construir y probar: Vite, TypeScript,
-Vitest, Playwright y axe-core (`@axe-core/playwright`).
+Vitest, Playwright, axe-core (`@axe-core/playwright`) y jsQR (lee el QR del
+cartel en las pruebas).
 
-No se usa ninguna fuente, script, analítica ni rastreador de terceros en las
-páginas.
+**Fuente:** [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)
+(© The Atkinson Hyperlegible Next Project Authors), con licencia **SIL Open
+Font License 1.1**, instalada
+desde el paquete `@fontsource/atkinson-hyperlegible-next` y servida desde el
+propio sitio.
+
+**Marca:** el letrero «Marchante» y el ícono de la app salen de una imagen
+generada con Google Gemini (**imagen generada con inteligencia artificial**),
+elegida por el autor (`brand/source/identidad-original.jpeg`).
+`scripts/build_brand_assets.py` usa Pillow solo en la computadora de
+desarrollo; no va en la imagen de producción.
+
+No se usa ningún script, analítica ni rastreador de terceros en las páginas,
+y ninguna página pide nada a otro sitio: la fuente y las imágenes se sirven
+desde Marchante.
 
