@@ -52,7 +52,7 @@ export function ScanDrawing({ className }: { className?: string }) {
         <rect x="47" y="61" width="10" height="10" {...STROKE} strokeWidth={3} />
         <path d="M64 62h3M70 62h3M64 68h9M67 72h6" {...STROKE} strokeWidth={3} />
         {/* scan line */}
-        <path d="M38 56h44" {...STROKE} strokeDasharray="2 6" />
+        <path className="drawing-scanline" d="M38 56h44" {...STROKE} strokeDasharray="2 6" />
       </Phone>
     </Drawing>
   );
@@ -70,7 +70,7 @@ export function AmountDrawing({ className }: { className?: string }) {
         {[60, 72, 84].map((y) =>
           [46, 60, 74].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="3" fill="currentColor" />),
         )}
-        <path d="M76 30l2 8" {...STROKE} strokeWidth={3} />
+        <path className="drawing-cursor" d="M76 30l2 8" {...STROKE} strokeWidth={3} />
       </Phone>
     </Drawing>
   );
@@ -81,8 +81,10 @@ export function ApproveDrawing({ className }: { className?: string }) {
   return (
     <Drawing className={className}>
       <Phone>
-        <circle cx="60" cy="56" r="17" {...STROKE} />
-        <path d="M51 56l6 6 12-13" {...STROKE} />
+        <g className="drawing-check">
+          <circle cx="60" cy="56" r="17" {...STROKE} />
+          <path d="M51 56l6 6 12-13" {...STROKE} />
+        </g>
         <rect x="42" y="82" width="36" height="12" rx="6" {...STROKE} strokeWidth={3} />
       </Phone>
     </Drawing>
@@ -100,9 +102,9 @@ export function SpeakDrawing({ className }: { className?: string }) {
       <path d="M38 58h18" {...STROKE} strokeWidth={6} />
       <path d="M24 82h30" {...STROKE} strokeWidth={3} />
       {/* sound waves */}
-      <path d="M76 50a14 14 0 0 1 0 22" {...STROKE} />
-      <path d="M86 42a26 26 0 0 1 0 38" {...STROKE} />
-      <path d="M96 34a38 38 0 0 1 0 54" {...STROKE} />
+      <path className="drawing-wave drawing-wave-1" d="M76 50a14 14 0 0 1 0 22" {...STROKE} />
+      <path className="drawing-wave drawing-wave-2" d="M86 42a26 26 0 0 1 0 38" {...STROKE} />
+      <path className="drawing-wave drawing-wave-3" d="M96 34a38 38 0 0 1 0 54" {...STROKE} />
     </Drawing>
   );
 }

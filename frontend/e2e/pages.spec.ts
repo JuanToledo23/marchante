@@ -2,6 +2,8 @@ import { expect, test } from "./fixtures";
 import { expectMobileAcceptance, shoot } from "./support";
 
 test("home says what Marchante is, in Spanish", async ({ page }) => {
+  // Screenshots and acceptance checks see the page at rest (no reveal or loop mid-way).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Marchante" })).toBeVisible();
   await expect(page.getByText("Cada pago con el código de tu puesto, tu celular te lo dice en voz alta.")).toBeVisible();

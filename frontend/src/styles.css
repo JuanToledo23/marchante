@@ -1065,12 +1065,19 @@ a.button-link {
   color: var(--fg);
 }
 
+/*
+ * The hero. On a phone: the wordmark, the headline, the animated example,
+ * then the paragraph (so the example starts on the first screen at 360x740).
+ * From 760 px: text on the left, the example on the right.
+ */
 .home-hero {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 2.5rem 1rem 2rem;
+  padding: 1.25rem 1rem 2rem;
   display: grid;
-  gap: 2rem;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "brand" "tagline" "story" "lead";
+  gap: 1.25rem;
   align-items: center;
 }
 
@@ -1080,15 +1087,15 @@ a.button-link {
 }
 
 .home-tagline {
-  margin-top: 0.75rem;
-  font-size: 1.75rem;
+  grid-area: tagline;
+  font-size: 1.6rem;
   font-weight: 800;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
 
 .home-lead {
-  margin-top: 1rem;
+  grid-area: lead;
   font-size: 1.125rem;
   color: var(--muted);
   max-width: 34rem;
@@ -1096,11 +1103,12 @@ a.button-link {
 
 /* The Caja's own last-payment card, drawn as a phone. */
 .home-caja-example {
+  grid-area: story;
   margin: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 0.75rem;
 }
 
 .example-screen {
@@ -1151,7 +1159,16 @@ a.button-link {
   border: 3px solid var(--green-dark);
 }
 
-.example-markers span.filled {
+.example-markers span {
+  position: relative;
+}
+
+/* The fill is its own disc, so it can grow in (transform) when the example plays. */
+.example-markers span.filled::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
   background: var(--green-dark);
 }
 
@@ -1159,21 +1176,9 @@ a.button-link {
   font-weight: 700;
 }
 
-.home-caja-example figcaption {
-  text-align: center;
-  max-width: 22rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
 .example-label {
   font-weight: 700;
   color: var(--muted);
-}
-
-.home-caja-example q {
-  font-style: italic;
 }
 
 .home-main {
@@ -1183,8 +1188,7 @@ a.button-link {
 }
 
 .home-section {
-  padding: 2.5rem 0;
-  border-top: 2px solid var(--line);
+  padding: 1.75rem 0 2.5rem;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -1200,7 +1204,7 @@ a.button-link {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 1rem;
+  gap: 2.25rem;
 }
 
 .home-steps li {
@@ -1344,8 +1348,12 @@ a.button-link {
 
 @media (min-width: 760px) {
   .home-hero {
-    grid-template-columns: 1.2fr 1fr;
-    padding-top: 4rem;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-areas: "brand story" "tagline story" "lead story";
+    align-content: center;
+    column-gap: 3rem;
+    row-gap: 1.25rem;
+    padding-top: 3rem;
     padding-bottom: 3rem;
   }
 
@@ -1355,6 +1363,7 @@ a.button-link {
 
   .home-steps {
     grid-template-columns: repeat(3, 1fr);
+    gap: 2.5rem;
   }
 
   .home-benefits {
@@ -2014,32 +2023,34 @@ a.button-link {
   transform: scale(-1, -1);
 }
 
-/* Public page: the title is a painted sign. Double rule: green border, orange line inside. */
-.home-sign {
-  position: relative;
-  border: 3px solid var(--verde-profundo);
-  outline: 2px solid var(--naranja-mamey);
-  outline-offset: -9px;
-  border-radius: 6px;
-  padding: 2.25rem 2.5rem 1.75rem;
+/* Public page: the wordmark large and free, a painted swash under it. */
+.home-brand-block {
+  grid-area: brand;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
 }
 
 .wordmark-hero {
   width: 100%;
-  max-width: 480px;
+  max-width: 560px;
   margin: 0 auto;
 }
 
+.hero-swash {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  margin-top: 0.1rem;
+}
+
 .home-chalan {
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.3;
-}
-
-.home-tagline {
-  margin-top: 1.25rem;
+  max-width: 24rem;
 }
 
 .home-footer {
@@ -2171,5 +2182,718 @@ a.button-link {
 
   .poster.tight .poster-holder {
     font-size: 10.5pt;
+  }
+}
+
+/* --- Home page: ornaments, the example of use, and motion ------------------------
+ * Motion is calm and short, animates only transform and opacity, and runs only
+ * when the browser allows it: every animated rule below sits behind
+ * [data-motion="on"] (set by script, off with reduced motion), [data-reveal="on"]
+ * (likewise) or a no-preference media query. Without them the page shows the
+ * final state of everything, still. The example pauses off screen.
+ */
+
+.orn-orange-fill {
+  fill: var(--naranja-mamey);
+}
+
+.orn-green-fill {
+  fill: var(--verde-profundo);
+}
+
+.orn-green-stroke,
+.orn-yellow-stroke {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.orn-green-stroke {
+  stroke: var(--verde-profundo);
+}
+
+.orn-yellow-stroke {
+  stroke: var(--amarillo-calido);
+}
+
+.orn-diamond {
+  fill: var(--amarillo-calido);
+  stroke: var(--verde-profundo);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+/* A painted divider: double rule (green, then a thin orange line) each side of a diamond. */
+.painted-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.painted-rule-line {
+  flex: 1;
+  height: 8px;
+  border-top: 3px solid var(--verde-profundo);
+  border-bottom: 1.5px solid var(--naranja-mamey);
+}
+
+.painted-rule-mark {
+  flex: none;
+  width: 72px;
+  height: 20px;
+}
+
+/* The example: a label always on top, a fixed stage, a caption of fixed height. */
+.story-label {
+  text-align: center;
+}
+
+.story-label .example-label {
+  display: inline-block;
+  border: 2px dashed var(--borde-fuerte);
+  border-radius: 999px;
+  padding: 0.15rem 0.9rem;
+  background: var(--crema-clara);
+}
+
+.story-stage {
+  width: min(320px, 100%);
+  height: 20rem;
+  display: grid;
+}
+
+/* Scenes are stacked in one grid cell: the stage never changes size. */
+.story-scene {
+  grid-area: 1 / 1;
+  position: relative;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.45s ease,
+    visibility 0s linear 0.45s;
+}
+
+.story[data-beat="scan"] .scene-scan,
+.story[data-beat="pay"] .scene-pay,
+.story[data-beat="caja"] .scene-caja {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.45s ease 0.1s;
+}
+
+.scene-scan,
+.scene-pay {
+  background: var(--verde-suave);
+  border: 2px solid var(--linea);
+  border-radius: 30px;
+}
+
+/* a. The stall's printed code and the customer's phone. */
+.story-sign {
+  position: absolute;
+  left: 8%;
+  top: 14%;
+  width: 46%;
+  height: 54%;
+  background: #fff;
+  border: 2px solid var(--linea);
+  border-radius: 10px;
+  transform: rotate(-4deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10%;
+  padding: 10px;
+  color: var(--negro);
+}
+
+.story-sign-band {
+  width: 100%;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--verde-profundo);
+  border-bottom: 3px solid var(--naranja-mamey);
+}
+
+.story-sign-code {
+  width: 80%;
+}
+
+.story-phone {
+  position: absolute;
+  background: var(--crema-clara);
+  border: 3px solid var(--negro);
+  border-radius: 22px;
+  color: var(--negro);
+}
+
+.story-phone-notch {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 28px;
+  height: 5px;
+  margin-left: -14px;
+  border-radius: 3px;
+  background: var(--negro);
+}
+
+.story-phone-scan {
+  right: 8%;
+  top: 24%;
+  width: 40%;
+  height: 66%;
+  padding: 24px 10px 10px;
+  transform: rotate(5deg);
+}
+
+.story-viewfinder {
+  position: relative;
+  height: 80%;
+  border: 2px dashed var(--verde-profundo);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.story-viewfinder-code {
+  width: 70%;
+}
+
+.story-scanline {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 50%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--naranja-mamey);
+}
+
+.story-check {
+  position: absolute;
+  right: -14px;
+  top: -14px;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--verde-profundo);
+  color: var(--crema);
+  border: 3px solid var(--crema-clara);
+  display: grid;
+  place-items: center;
+}
+
+.story-check svg {
+  width: 28px;
+  height: 28px;
+}
+
+/* b. Typing the amount and approving. */
+.story-phone-pay {
+  left: 21%;
+  top: 7%;
+  width: 58%;
+  height: 86%;
+  padding: 2.25rem 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.story-typed {
+  margin-top: 1.5rem;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-feature-settings: "tnum" 1;
+}
+
+.story-typed span {
+  display: inline-block;
+}
+
+.story-typed-rule {
+  width: 85%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--borde-fuerte);
+}
+
+.story-approve {
+  margin-top: auto;
+  width: 100%;
+  min-height: 46px;
+  border-radius: 12px;
+  background: var(--verde-profundo);
+  color: var(--crema);
+  font-weight: 700;
+  font-size: 1.125rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.story-phone-pay .story-check {
+  right: auto;
+  left: 50%;
+  top: 44%;
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+}
+
+.story-phone-pay .story-check svg {
+  width: 38px;
+  height: 38px;
+}
+
+/* c. The Caja's card, as before, now inside the stage. */
+.story .example-screen {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+  padding: 1rem 1rem 1.25rem;
+  box-shadow: none;
+}
+
+.story-caja-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.story-caja-top .example-status {
+  margin-bottom: 0;
+}
+
+.story-sound {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--verde-oscuro);
+  font-size: 1.3rem;
+}
+
+.story-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--naranja-mamey);
+  opacity: 0;
+}
+
+.story-cards {
+  display: grid;
+  width: 100%;
+}
+
+.story-card {
+  grid-area: 1 / 1;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.story-card-pilon,
+.story[data-variant="pilon"] .story-card-pago {
+  visibility: hidden;
+}
+
+.story[data-variant="pilon"] .story-card-pilon {
+  visibility: visible;
+}
+
+/* The pilón moment, as on the Caja: a yellow band with black text. */
+.story-reward {
+  margin-top: 0.4rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 3px solid var(--negro);
+  border-radius: 12px;
+  background: var(--amarillo-calido);
+  color: var(--negro);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+/* The caption: what happens, then what the Caja says, phrase by phrase. */
+.story-caption {
+  display: grid;
+  width: min(340px, 100%);
+  text-align: center;
+}
+
+.story-cap {
+  grid-area: 1 / 1;
+  align-self: start;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.35;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.4s ease,
+    visibility 0s linear 0.4s;
+}
+
+.story[data-beat="scan"] .story-cap-scan,
+.story[data-beat="pay"] .story-cap-pay,
+.story[data-beat="caja"][data-variant="pago"] .story-cap-pago,
+.story[data-beat="caja"][data-variant="pilon"] .story-cap-pilon {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.4s ease 0.1s;
+}
+
+.story-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-right: 0.25rem;
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--crema);
+  font-size: 1rem;
+  font-weight: 800;
+  font-style: normal;
+}
+
+.story-quote {
+  font-style: italic;
+  font-weight: 600;
+}
+
+.story-quote::before {
+  content: "“";
+}
+
+.story-quote::after {
+  content: "”";
+}
+
+/* Room for the button is kept, so nothing moves when it appears. */
+.story-listen-slot {
+  min-height: 52px;
+  display: flex;
+  justify-content: center;
+}
+
+.secondary.story-listen {
+  width: auto;
+  min-height: 52px;
+  padding: 0.5rem 1.25rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.125rem;
+  border-radius: 999px;
+}
+
+.secondary.story-listen:active {
+  background: var(--verde-suave);
+}
+
+/* "Cómo funciona": a painted dotted path from each step to the next. */
+.home-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 8px;
+  height: 2.25rem;
+  margin-left: -4px;
+  background: radial-gradient(circle, var(--naranja-mamey) 2.6px, transparent 3px) center top / 8px 11px repeat-y;
+}
+
+@media (min-width: 760px) {
+  .home-steps li:not(:last-child)::after {
+    left: 100%;
+    top: 50%;
+    width: 2.5rem;
+    height: 8px;
+    margin: -4px 0 0;
+    background: radial-gradient(circle, var(--naranja-mamey) 2.6px, transparent 3px) left center / 11px 8px repeat-x;
+  }
+}
+
+.home-steps .drawing * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* --- Motion (only when allowed) --- */
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes home-swash {
+  from {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes home-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes home-ring {
+  0% {
+    opacity: 0.8;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes home-scanline {
+  from {
+    transform: translateY(-58px);
+  }
+  to {
+    transform: translateY(58px);
+  }
+}
+
+@keyframes home-phone-in {
+  from {
+    opacity: 0;
+    transform: translate(26px, 40px) rotate(14deg);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes home-press {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(0.94);
+  }
+}
+
+@keyframes home-nudge {
+  0%,
+  100% {
+    transform: translateY(-9px);
+  }
+  50% {
+    transform: translateY(9px);
+  }
+}
+
+@keyframes home-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark-hero {
+    animation: home-rise 0.9s ease-out both;
+  }
+
+  .hero-swash {
+    animation: home-swash 0.9s ease-out 0.35s both;
+  }
+}
+
+/* a. */
+.story[data-motion="on"][data-beat="scan"] .story-phone-scan {
+  animation: home-phone-in 0.8s ease-out both;
+}
+
+.story[data-motion="on"][data-beat="scan"] .story-scanline {
+  animation: home-scanline 0.6s ease-in-out 0.8s 2 alternate both;
+}
+
+.story[data-motion="on"][data-beat="scan"] .scene-scan .story-check {
+  animation: home-pop 0.45s ease-out 2s both;
+}
+
+/* b. */
+.story[data-motion="on"][data-beat="pay"] .story-phone-pay {
+  animation: home-rise 0.5s ease-out both;
+}
+
+.story[data-motion="on"][data-beat="pay"] .story-typed span {
+  animation: home-fade 0.15s ease-out calc(0.4s + var(--i) * 0.14s) both;
+}
+
+.story[data-motion="on"][data-beat="pay"] .story-approve {
+  animation: home-press 0.35s ease-in-out 1.6s both;
+}
+
+.story[data-motion="on"][data-beat="pay"] .scene-pay .story-check {
+  animation: home-pop 0.45s ease-out 2s both;
+}
+
+/* c. */
+.story[data-motion="on"][data-beat="caja"] .story-ring {
+  animation: home-ring 1.3s ease-out 0.3s 2;
+}
+
+.story[data-motion="on"][data-beat="caja"] .story-ring-2 {
+  animation-delay: 0.75s;
+}
+
+.story[data-motion="on"][data-beat="caja"] .example-amount {
+  animation: home-rise 0.6s ease-out 0.5s both;
+}
+
+.story[data-motion="on"][data-beat="caja"] .example-meta {
+  animation: home-fade 0.5s ease-out 1.1s both;
+}
+
+.story[data-motion="on"][data-beat="caja"] .example-markers span.filled::after {
+  animation: home-pop 0.35s ease-out calc(1.5s + var(--i) * 0.22s) both;
+}
+
+.story[data-motion="on"][data-beat="caja"] .example-progress {
+  animation: home-fade 0.4s ease-out 2.3s both;
+}
+
+.story[data-motion="on"][data-beat="caja"] .story-reward {
+  animation: home-rise 0.6s ease-out 2.7s both;
+}
+
+.story[data-motion="on"][data-beat="caja"] .story-phrase {
+  animation: home-fade 0.5s ease-out calc(0.9s + var(--i) * 1s) both;
+}
+
+/* Off screen or in a hidden tab, the example holds still. */
+.story[data-paused] *,
+.story[data-paused] *::before,
+.story[data-paused] *::after {
+  animation-play-state: paused !important;
+}
+
+/* Reveal on scroll: hidden only once the script says it will reveal them. */
+.home[data-reveal="on"] .reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s ease;
+  transition-delay: calc(var(--i, 0) * 0.18s);
+}
+
+.home[data-reveal="on"] .reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+.home[data-reveal="on"] .painted-rule.reveal {
+  transform: none;
+}
+
+.home[data-reveal="on"] .painted-rule .painted-rule-line {
+  transform: scaleX(0.3);
+  transform-origin: right center;
+  transition: transform 0.9s ease;
+}
+
+.home[data-reveal="on"] .painted-rule .painted-rule-line:last-child {
+  transform-origin: left center;
+}
+
+.home[data-reveal="on"] .painted-rule.is-visible .painted-rule-line {
+  transform: none;
+}
+
+/* Each step's drawing moves a little, a few times, once it is shown. */
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-scanline {
+  animation: home-nudge 1.6s ease-in-out 0.6s 3;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-cursor {
+  animation: home-glow 1.2s ease-in-out 0.8s 4;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-check {
+  animation: home-pop 0.5s ease-out 1.1s both;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-wave {
+  animation: home-glow 1.4s ease-in-out 3;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-wave-1 {
+  animation-delay: 0.8s;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-wave-2 {
+  animation-delay: 1s;
+}
+
+.home[data-reveal="on"] .home-steps li.is-visible .drawing-wave-3 {
+  animation-delay: 1.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home *,
+  .home *::before,
+  .home *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AmountDrawing, ApproveDrawing, ScanDrawing, SpeakDrawing } from "../components/Drawings";
-import Wordmark, { SignCorner } from "../components/Wordmark";
+import ExampleStory from "../components/ExampleStory";
+import { HeroSwash, PaintedRule } from "../components/Ornaments";
+import Wordmark from "../components/Wordmark";
 import { api } from "../lib/api";
-import { paymentText } from "../lib/pilon";
+import { EXAMPLE_ANNOUNCEMENT } from "../lib/homeExample";
+import { useMotionAllowed, useReveal } from "../lib/motion";
 import { CONTACT_EMAIL } from "../lib/privacyContact";
 import { PRIVACY_PATH, REPOSITORY_URL } from "../lib/site";
 
 export const HOME_TITLE = "Marchante · Tu puesto dice en voz alta los pagos con su código";
 
 /** Exactly what the Caja says for the example card (same function as the Caja). */
-export const EXAMPLE_ANNOUNCEMENT = paymentText(18700, "BBVA", { position: 3, every: 5, reward: false, sayProgress: true });
+export { EXAMPLE_ANNOUNCEMENT };
 
 export interface DemoLinks {
   caja_path: string;
@@ -43,51 +46,33 @@ export default function Home() {
 const EXTERNAL = { rel: "noopener noreferrer" } as const;
 
 export function HomeView({ demo }: { demo: DemoLinks | null }) {
+  const root = useRef<HTMLDivElement>(null);
+  useReveal(root, useMotionAllowed());
   return (
-    <div className="home">
+    <div className="home" ref={root}>
       <header className="home-hero">
-        <div className="home-hero-text">
-          {/* The full identity, framed like a painted market sign (SPEC 07 section 5). */}
-          <div className="home-sign">
-            <SignCorner corner="tl" />
-            <SignCorner corner="tr" />
-            <SignCorner corner="bl" />
-            <SignCorner corner="br" />
-            <h1 className="home-brand">
-              <Wordmark className="wordmark-hero" />
-            </h1>
-            <p className="home-chalan">Marchante y su Chalán: la voz que te avisa cada pago.</p>
-          </div>
-          <p className="home-tagline">Cada pago con el código de tu puesto, tu celular te lo dice en voz alta.</p>
-          <p className="home-lead">
-            Para puestos de mercado que cobran con transferencia: el cliente paga con la app de su banco y el
-            celular del puesto anuncia el pago en cuanto llega.
-          </p>
+        {/* The full identity: the wordmark large, a painted swash under it (SPEC 07 section 5). */}
+        <div className="home-brand-block">
+          <h1 className="home-brand">
+            <Wordmark className="wordmark-hero" />
+          </h1>
+          <HeroSwash />
+          <p className="home-chalan">Marchante y su Chalán: la voz que te avisa cada pago.</p>
         </div>
-        <figure className="home-caja-example">
-          <div className="example-screen" aria-hidden="true">
-            <p className="example-status">Conectado</p>
-            <p className="example-amount">$187.00</p>
-            <p className="example-meta">BBVA · 13:42</p>
-            <p className="example-markers">
-              {[1, 2, 3, 4, 5].map((k) => (
-                <span key={k} className={k <= 3 ? "filled" : undefined} />
-              ))}
-            </p>
-            <p className="example-progress">3 de 5</p>
-          </div>
-          <figcaption>
-            <span className="example-label">Ejemplo de la pantalla de la Caja</span>
-            <q>{EXAMPLE_ANNOUNCEMENT}</q>
-          </figcaption>
-        </figure>
+        <p className="home-tagline">Cada pago con el código de tu puesto, tu celular te lo dice en voz alta.</p>
+        <ExampleStory />
+        <p className="home-lead">
+          Para puestos de mercado que cobran con transferencia: el cliente paga con la app de su banco y el
+          celular del puesto anuncia el pago en cuanto llega.
+        </p>
       </header>
 
       <main className="home-main">
-        <section className="home-section" aria-labelledby="como-funciona">
-          <h2 id="como-funciona">Cómo funciona</h2>
+        <PaintedRule />
+        <section className="home-section home-how" aria-labelledby="como-funciona">
+          <h2 id="como-funciona" className="reveal">Cómo funciona</h2>
           <ol className="home-steps">
-            <li>
+            <li className="reveal step-1" style={{ ["--i" as string]: 0 }}>
               <ScanDrawing />
               <span className="step-number" aria-hidden="true">
                 1
@@ -96,7 +81,7 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
                 <strong>El cliente escanea el código del puesto</strong> desde la app de su banco.
               </p>
             </li>
-            <li>
+            <li className="reveal step-2" style={{ ["--i" as string]: 1 }}>
               <span className="step-drawings">
                 <AmountDrawing />
                 <ApproveDrawing />
@@ -108,7 +93,7 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
                 <strong>Escribe el monto y aprueba</strong> el pago.
               </p>
             </li>
-            <li>
+            <li className="reveal step-3" style={{ ["--i" as string]: 2 }}>
               <SpeakDrawing />
               <span className="step-number" aria-hidden="true">
                 3
@@ -120,7 +105,9 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
           </ol>
         </section>
 
-        <section className="home-section" aria-labelledby="comerciante">
+        <PaintedRule />
+
+        <section className="home-section reveal" aria-labelledby="comerciante">
           <h2 id="comerciante">Qué gana el comerciante</h2>
           <ul className="home-benefits">
             <li>
@@ -139,7 +126,9 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
           </ul>
         </section>
 
-        <section className="home-section" aria-labelledby="cliente">
+        <PaintedRule />
+
+        <section className="home-section reveal" aria-labelledby="cliente">
           <h2 id="cliente">Qué gana el cliente</h2>
           <ul className="home-benefits">
             <li>
@@ -152,7 +141,7 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
         </section>
 
         {demo && (
-          <section className="home-section home-demo" aria-labelledby="pruebalo">
+          <section className="home-section home-demo reveal" aria-labelledby="pruebalo">
             <h2 id="pruebalo">Pruébalo</h2>
             <ol className="demo-steps">
               <li>
@@ -178,7 +167,9 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
           </section>
         )}
 
-        <section className="home-section" aria-labelledby="como-esta-hecho">
+        <PaintedRule />
+
+        <section className="home-section reveal" aria-labelledby="como-esta-hecho">
           <h2 id="como-esta-hecho">Cómo está hecho</h2>
           <ul className="home-facts">
             <li>
@@ -201,7 +192,9 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
           </ul>
         </section>
 
-        <section className="home-section" aria-labelledby="estado">
+        <PaintedRule />
+
+        <section className="home-section reveal" aria-labelledby="estado">
           <h2 id="estado">Estado actual</h2>
           <ul className="home-facts">
             <li>Hecho para el Hackatón México 2026.</li>
