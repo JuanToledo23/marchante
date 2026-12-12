@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import Wordmark from "../components/Wordmark";
 import { CONTACT_EMAIL, PRIVACY_NOTICE_DATE, RESPONSIBLE_NAME } from "../lib/privacyContact";
 
 export const PRIVACY_TITLE = "Aviso de privacidad · Marchante";
@@ -20,9 +21,11 @@ export function PrivacyView() {
   const mail = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
   return (
     <main className="screen privacy">
-      <p className="eyebrow">
-        <a href="/">Marchante</a>
-      </p>
+      <header className="privacy-header">
+        <a className="brand-link" href="/">
+          <Wordmark className="wordmark-small" />
+        </a>
+      </header>
       <h1>Aviso de privacidad</h1>
       <p>
         Marchante es una app para que un puesto de mercado escuche cada pago que recibe con su código de CoDi. Este aviso explica

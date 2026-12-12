@@ -3,6 +3,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ADMIN_TOKEN, BACKEND_URL, E2E_DATABASE, PEY_STUB_URL, SWITCH_CONTROL_URL, WEBHOOK_SECRET } from "./env";
@@ -417,4 +418,41 @@ export async function expectMobileAcceptance(
     axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`),
     "axe WCAG A/AA violations",
   ).toEqual([]);
+}
+
+// --- QR decoding (SPEC 07: the poster's QR must still scan) ---------------------
+
+const JSQR_PATH = createRequire(import.meta.url).resolve("jsqr/dist/jsQR.js");
+
+/**
+ * Decode the QR in a PNG screenshot, in a blank page of the same browser (the
+ * app's pages never load jsQR). With `grayscale`, the image is first turned to
+ * gray, as a black-and-white printer would. Returns the text, or null.
+ */
+export async function decodeQr(page: Page, png: Buffer, opts: { grayscale?: boolean } = {}): Promise<string | null> {
+  const blank = await page.context().newPage();
+  try {
+    await blank.setContent("<!doctype html><canvas></canvas>");
+    await blank.addScriptTag({ path: JSQR_PATH });
+    return await blank.evaluate(
+      async ({ base64, grayscale }) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${base64}`;
+        await img.decode();
+        const canvas = document.querySelector("canvas")!;
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+        if (grayscale) ctx.filter = "grayscale(1)";
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        type JsQr = (d: Uint8ClampedArray, w: number, h: number) => { data: string } | null;
+        const found = (window as unknown as { jsQR: JsQr }).jsQR(data.data, data.width, data.height);
+        return found ? found.data : null;
+      },
+      { base64: png.toString("base64"), grayscale: opts.grayscale ?? false },
+    );
+  } finally {
+    await blank.close();
+  }
 }

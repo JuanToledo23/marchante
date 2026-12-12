@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { AmountDrawing, ApproveDrawing, ScanDrawing } from "../components/Drawings";
 import { GiftIcon } from "../components/Icons";
 import { PrivacyFooterView, useSiteHost } from "../components/PrivacyFooter";
+import Wordmark, { SignCorner } from "../components/Wordmark";
 import { ApiError, api, type PublicStall } from "../lib/api";
 import { posterPilonLine } from "../lib/site";
 import NotFound from "./NotFound";
@@ -15,8 +16,10 @@ type Load =
   | { state: "notFound" };
 
 /**
- * The stall's poster (SPEC 04 section 4.3): one US Letter page, black on white,
- * read by a customer in a few seconds: scan, type the amount, approve.
+ * The stall's poster (SPEC 04 section 4.3): one US Letter page, black text on
+ * white, read by a customer in a few seconds: scan, type the amount, approve.
+ * The wordmark and a painted-sign border are the only colour (SPEC 07); on paper
+ * the wordmark is the one-colour version, so the sheet works in black and white.
  */
 export default function PosterPage() {
   const { publicId = "" } = useParams();
@@ -65,7 +68,7 @@ export default function PosterPage() {
   return (
     <main className="poster-screen">
       <div className="poster-toolbar screen-only">
-        <p>Vista previa del cartel. Se imprime en una hoja tamaño carta, en blanco y negro.</p>
+        <p>Vista previa del cartel. Se imprime en una hoja tamaño carta, a color o en blanco y negro.</p>
         <button type="button" className="primary" onClick={() => window.print()}>
           Imprimir
         </button>
@@ -87,6 +90,18 @@ export function PosterView({ stall, host }: { stall: PublicStall; host: string }
   const tight = stall.name.length >= VERY_LONG_NAME || (stall.account_holder_name ?? "").length >= LONG_HOLDER;
   return (
     <article className={`poster${tight ? " tight" : ""}`} aria-label={`Cartel de ${stall.name}`}>
+      {/* A painted-sign border around the sheet, far from the QR (SPEC 07 section 5). */}
+      <SignCorner corner="tl" />
+      <SignCorner corner="tr" />
+      <SignCorner corner="bl" />
+      <SignCorner corner="br" />
+      {/* Colour on screen; the one-colour version on paper, which stays crisp on a
+          black-and-white printer (the colour one turns muddy in gray). */}
+      <p className="poster-brand">
+        <Wordmark className="wordmark-poster screen-only" />
+        <Wordmark className="wordmark-poster print-only" variant="black" />
+      </p>
+      {/* The stall's name in the plain bold font, never in lettering. */}
       <h1 className={`poster-name${nameSize}`}>{stall.name}</h1>
       <p className="poster-pay">Paga aquí con CoDi</p>
       <div className="poster-qr">

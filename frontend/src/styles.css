@@ -1075,9 +1075,8 @@ a.button-link {
 }
 
 .home-brand {
-  font-size: 3rem;
-  letter-spacing: -0.02em;
-  color: var(--green);
+  margin: 0;
+  line-height: 0;
 }
 
 .home-tagline {
@@ -1350,10 +1349,6 @@ a.button-link {
     padding-bottom: 3rem;
   }
 
-  .home-brand {
-    font-size: 4rem;
-  }
-
   .home-tagline {
     font-size: 2.25rem;
   }
@@ -1432,11 +1427,10 @@ a.button-link {
 }
 
 .poster {
+  position: relative;
   background: #fff;
   color: #000;
-  border: 2px solid var(--line);
-  border-radius: 8px;
-  padding: 1.5rem 1rem;
+  padding: 2.25rem 1.5rem;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1446,7 +1440,7 @@ a.button-link {
 
 .poster-name {
   font-size: 2.25rem;
-  line-height: 1.1;
+  line-height: 1.25; /* Atkinson's accents (Á, Ó) need more than 1.1 */
   overflow-wrap: anywhere;
 }
 
@@ -1529,7 +1523,7 @@ a.button-link {
 
 @media (min-width: 640px) {
   .poster {
-    padding: 2rem;
+    padding: 2.75rem 2.5rem;
   }
 
   .poster-steps {
@@ -1565,10 +1559,10 @@ a.button-link {
     margin-top: 6mm;
   }
 
-  /* The poster is its own named page: US Letter, portrait. */
+  /* The poster is its own named page: US Letter, portrait (8 mm margins since SPEC 07's frame). */
   @page poster {
     size: letter portrait;
-    margin: 10mm;
+    margin: 8mm;
   }
 
   .poster-screen {
@@ -1579,9 +1573,7 @@ a.button-link {
   }
 
   .poster {
-    border: 0;
-    border-radius: 0;
-    padding: 0;
+    padding: 8mm 9mm;
     gap: 4mm;
     break-inside: avoid;
     page-break-inside: avoid;
@@ -1965,4 +1957,219 @@ a.button-link {
 
 .owner-brand .eyebrow {
   padding-bottom: 0.2rem;
+}
+
+.privacy-header {
+  display: flex;
+}
+
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  border-radius: 8px;
+}
+
+/* Corner flourishes, drawn as inline SVG; coloured with stroke/fill only. */
+.sign-corner {
+  position: absolute;
+  width: 40px;
+  height: 40px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sign-corner-curl {
+  fill: none;
+  stroke: var(--verde-profundo);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sign-corner-dot {
+  fill: var(--naranja-mamey);
+}
+
+.sign-corner-tl {
+  top: 12px;
+  left: 12px;
+}
+
+.sign-corner-tr {
+  top: 12px;
+  right: 12px;
+  transform: scaleX(-1);
+}
+
+.sign-corner-bl {
+  bottom: 12px;
+  left: 12px;
+  transform: scaleY(-1);
+}
+
+.sign-corner-br {
+  bottom: 12px;
+  right: 12px;
+  transform: scale(-1, -1);
+}
+
+/* Public page: the title is a painted sign. Double rule: green border, orange line inside. */
+.home-sign {
+  position: relative;
+  border: 3px solid var(--verde-profundo);
+  outline: 2px solid var(--naranja-mamey);
+  outline-offset: -9px;
+  border-radius: 6px;
+  padding: 2.25rem 2.5rem 1.75rem;
+  text-align: center;
+}
+
+.wordmark-hero {
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.home-chalan {
+  margin-top: 0.75rem;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.home-tagline {
+  margin-top: 1.25rem;
+}
+
+.home-footer {
+  border-top: 6px double var(--amarillo-calido);
+}
+
+/* Poster: the same double rule around the whole sheet; the corners well away from the QR. */
+.poster {
+  border: 3px solid var(--verde-profundo);
+  outline: 2px solid var(--naranja-mamey);
+  outline-offset: -9px;
+  border-radius: 6px;
+}
+
+.poster-brand {
+  margin: 0;
+  line-height: 0;
+}
+
+.wordmark-poster {
+  width: min(240px, 70vw);
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  /* The wordmark and the frame take room: the sheet keeps the 110 mm QR and gives up a little elsewhere. */
+  .poster {
+    /* The frame fills the printable sheet (Letter minus 8 mm margins), well away from the QR. */
+    min-height: 262mm;
+    justify-content: space-between;
+    padding: 6mm 9mm 5mm;
+    gap: 2.5mm;
+    border-width: 0.9mm;
+    outline-width: 0.5mm;
+    outline-offset: -2.4mm;
+    border-radius: 2mm;
+  }
+
+  .poster .sign-corner {
+    width: 9mm;
+    height: 9mm;
+  }
+
+  .poster .sign-corner-tl {
+    top: 3.5mm;
+    left: 3.5mm;
+  }
+
+  .poster .sign-corner-tr {
+    top: 3.5mm;
+    right: 3.5mm;
+  }
+
+  .poster .sign-corner-bl {
+    bottom: 3.5mm;
+    left: 3.5mm;
+  }
+
+  .poster .sign-corner-br {
+    bottom: 3.5mm;
+    right: 3.5mm;
+  }
+
+  .wordmark-poster {
+    width: 46mm;
+  }
+
+  .wordmark-poster.print-only {
+    display: block;
+  }
+
+  .poster-name {
+    font-size: 32pt;
+  }
+
+  .poster-name.long {
+    font-size: 25pt;
+  }
+
+  .poster-name.very-long,
+  .poster.tight .poster-name.very-long {
+    font-size: 18pt;
+  }
+
+  .poster-pay {
+    font-size: 22pt;
+  }
+
+  .poster-steps {
+    gap: 4mm;
+  }
+
+  .poster-steps li {
+    font-size: 15pt;
+    gap: 1.5mm;
+  }
+
+  .poster-steps .drawing {
+    width: 18mm;
+    height: 18mm;
+  }
+
+  .poster-step-text b {
+    margin-bottom: 1mm;
+  }
+
+  .poster-pilon {
+    padding: 2mm 4mm;
+  }
+
+  .poster-pilon-line {
+    font-size: 18pt;
+  }
+
+  .poster-pilon-how {
+    font-size: 11pt;
+  }
+
+  .poster-holder {
+    font-size: 12pt;
+  }
+
+  .poster.tight {
+    gap: 2mm;
+  }
+
+  .poster.tight .poster-holder {
+    font-size: 10.5pt;
+  }
 }

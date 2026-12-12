@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "./fixtures";
-import { SCREENS_DIR, createStall, expectMobileAcceptance, shoot, sql } from "./support";
+import { BACKEND_URL } from "./env";
+import { SCREENS_DIR, createStall, decodeQr, expectMobileAcceptance, shoot, sql } from "./support";
 
 /** The stall poster, /cartel/{public_id} (SPEC 04 section 4.3). */
 
@@ -36,8 +37,16 @@ test("the poster shows the stall, the QR, three steps, the pilón and the holder
   await expect(page.getByText("El pago aparecerá a nombre de María López")).toBeVisible();
   await expect(page.locator(".poster-footer")).toHaveText(/^Marchante · Aviso de privacidad: [\w.:-]+\/privacidad$/);
   await expect(page).toHaveTitle("Cartel de Pollería Doña Mari · Marchante");
-  // No logos or pictures: only inline drawings and the QR.
-  await expect(page.locator(".poster img")).toHaveCount(0);
+  // No bank or CoDi logos: the only picture is Marchante's own wordmark (SPEC 07), above the name:
+  // in colour on screen, the one-colour version on paper.
+  const wordmarks = page.locator(".poster img");
+  await expect(wordmarks).toHaveCount(2);
+  for (const img of await wordmarks.all()) {
+    await expect(img).toHaveAttribute("alt", "Marchante");
+    await expect(img).toHaveAttribute("src", /^\/assets\/wordmark(-black)?-[\w-]+\.webp$/);
+  }
+  await expect(page.getByRole("img", { name: "Marchante" })).toHaveCount(1); // one at a time
+  await expect(page.locator(".poster img.screen-only")).not.toHaveAttribute("src", /wordmark-black/);
   await expectMobileAcceptance(page, { primaryActions: 1 });
   await shoot(page, "poster");
 });
@@ -57,6 +66,10 @@ test("'Imprimir' opens the print dialog; the print is one Letter page with no bu
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("button", { name: "Imprimir" })).toBeHidden();
   await expect(page.locator(".poster-toolbar")).toBeHidden();
+  // On paper, the one-colour wordmark (SPEC 07: it stays crisp in black and white).
+  await expect(page.locator(".poster img.print-only")).toBeVisible();
+  await expect(page.locator(".poster img.screen-only")).toBeHidden();
+  await expect(page.locator(".poster img.print-only")).toHaveAttribute("src", /\/assets\/wordmark-black-[\w-]+\.webp$/);
   const qr = await page.locator(".poster-qr svg").boundingBox();
   expect(qr!.width, "QR at least 9 cm wide on paper").toBeGreaterThanOrEqual(NINE_CM_PX);
   // Black on white: nothing on the printed poster depends on color.
@@ -130,4 +143,33 @@ test("the poster offers a retry when the network fails", async ({ page, request 
   await page.unroute("**/api/stalls/**");
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(page.getByRole("heading", { name: "Jugos Mary" })).toBeVisible();
+});
+
+test("the poster's QR decodes from the rendered page, in color and in gray, on screen and on paper", async ({ page, request }) => {
+  const stall = await createStall(request, "Pollería Doña Mari", "María López");
+  const stallApi = await request.get(`${BACKEND_URL}/api/stalls/${stall.publicId}`);
+  const qrString = ((await stallApi.json()) as { qr_string: string }).qr_string;
+  await page.goto(`/cartel/${stall.publicId}`);
+  await expect(page.getByRole("img", { name: "Código QR de Pollería Doña Mari" })).toBeVisible();
+  const poster = page.locator(".poster");
+  // The whole poster as the customer sees it (wordmark, border and all), not the QR alone.
+  const onScreen = await poster.screenshot();
+  expect(await decodeQr(page, onScreen)).toBe(qrString);
+  expect(await decodeQr(page, onScreen, { grayscale: true })).toBe(qrString);
+  // On paper the page is a Letter sheet, not a phone: lay it out at that width.
+  await page.setViewportSize({ width: 816, height: 1056 });
+  await page.emulateMedia({ media: "print" });
+  const onPaper = await poster.screenshot();
+  writeFileSync(path.join(SCREENS_DIR, "poster-print-render.png"), onPaper);
+  expect(await decodeQr(page, onPaper)).toBe(qrString);
+  expect(await decodeQr(page, onPaper, { grayscale: true })).toBe(qrString);
+  // Nothing overlaps the QR: the wordmark and the corners stay clear of it.
+  const qr = (await page.locator(".poster-qr svg").boundingBox())!;
+  for (const other of [".poster-brand img.print-only", ".sign-corner-tl", ".sign-corner-tr", ".sign-corner-bl", ".sign-corner-br"]) {
+    const box = (await page.locator(other).boundingBox())!;
+    const apart = box.x + box.width <= qr.x || qr.x + qr.width <= box.x || box.y + box.height <= qr.y || qr.y + qr.height <= box.y;
+    expect(apart, `${other} does not touch the QR`).toBe(true);
+  }
+  await page.emulateMedia({ media: "screen" });
+  await page.setViewportSize({ width: 360, height: 740 });
 });

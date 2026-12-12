@@ -130,3 +130,31 @@ test("the Caja works under the policy: live stream, speech and audio", async ({ 
   const manifest = await page.evaluate(async () => (await fetch("/manifest.webmanifest")).ok);
   expect(manifest).toBe(true);
 });
+
+test("the font and the brand images come from this site, under the unchanged policy (SPEC 07)", async ({ page, request }) => {
+  const stall = await createStall(request, "Puesto Rotulado");
+  const origin = new URL(APP_URL).origin;
+  const fonts: string[] = [];
+  const images: string[] = [];
+  page.on("request", (r) => {
+    if (r.resourceType() === "font") fonts.push(r.url());
+    if (r.resourceType() === "image") images.push(r.url());
+  });
+  for (const path of ["/", stall.cajaPath, `/cartel/${stall.publicId}`]) {
+    await page.goto(path);
+    // Wait for the page's own content (the cartel loads its stall first), then for its fonts.
+    await expect(page.locator("h1")).not.toHaveText(/Cargando/);
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    expect(await page.evaluate(() => document.fonts.check("700 20px 'Atkinson Hyperlegible Next'")), path).toBe(true);
+    const csp = (await request.get(APP_URL + path)).headers()["content-security-policy"];
+    expect(csp, path).toContain("font-src 'self'");
+    expect(csp, path).toContain("img-src 'self'");
+    expect(csp, path).not.toMatch(/https?:|data:/);
+  }
+  expect(fonts.length, "font files requested").toBeGreaterThan(0);
+  for (const url of [...fonts, ...images]) expect(new URL(url).origin, url).toBe(origin);
+  for (const url of fonts) expect(url).toMatch(/\/assets\/atkinson-hyperlegible-next-latin-(400|700|800)-normal-[\w-]+\.woff2$/);
+  expect(images.some((url) => /\/assets\/wordmark-[\w-]+\.webp$/.test(url)), "the wordmark loaded").toBe(true);
+});

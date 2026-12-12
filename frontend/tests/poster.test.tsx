@@ -54,7 +54,18 @@ describe("poster content", () => {
     expect(html).toContain('href="/privacidad"');
     expect(html).toContain("Aviso de privacidad: marchante.fly.dev/privacidad");
     expect(html).toContain("<svg"); // the QR itself
-    expect(html).not.toMatch(/<img|<script/); // no logos, no images
+    expect(html).not.toMatch(/<script/);
+    // No bank or CoDi logos: the only picture is Marchante's own wordmark (SPEC 07), from this
+    // site: the colour one for the screen and the one-colour one for paper.
+    const images = html.match(/<img[^>]*>/g) ?? [];
+    expect(images).toHaveLength(2);
+    for (const image of images) {
+      expect(image).toMatch(/alt="Marchante"/);
+      expect(image).toMatch(/src="\/[^/"][^"]*wordmark[^"]*\.webp"/);
+    }
+    expect(images[0]).toMatch(/screen-only/);
+    expect(images[1]).toMatch(/print-only/);
+    expect(images[1]).toMatch(/wordmark-black/);
   });
 
   it("omits the holder line when there is none", () => {

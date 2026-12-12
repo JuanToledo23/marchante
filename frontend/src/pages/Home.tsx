@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AmountDrawing, ApproveDrawing, ScanDrawing, SpeakDrawing } from "../components/Drawings";
+import Wordmark, { SignCorner } from "../components/Wordmark";
 import { api } from "../lib/api";
 import { paymentText } from "../lib/pilon";
 import { CONTACT_EMAIL } from "../lib/privacyContact";
@@ -46,7 +47,17 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
     <div className="home">
       <header className="home-hero">
         <div className="home-hero-text">
-          <h1 className="home-brand">Marchante</h1>
+          {/* The full identity, framed like a painted market sign (SPEC 07 section 5). */}
+          <div className="home-sign">
+            <SignCorner corner="tl" />
+            <SignCorner corner="tr" />
+            <SignCorner corner="bl" />
+            <SignCorner corner="br" />
+            <h1 className="home-brand">
+              <Wordmark className="wordmark-hero" />
+            </h1>
+            <p className="home-chalan">Marchante y su Chalán: la voz que te avisa cada pago.</p>
+          </div>
           <p className="home-tagline">Cada pago con el código de tu puesto, tu celular te lo dice en voz alta.</p>
           <p className="home-lead">
             Para puestos de mercado que cobran con transferencia: el cliente paga con la app de su banco y el

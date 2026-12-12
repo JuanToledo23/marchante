@@ -70,6 +70,11 @@ describe("home page", () => {
 
   it("has no third-party script, font or tracker", () => {
     const html = renderToStaticMarkup(<HomeView demo={DEMO} />);
-    expect(html).not.toMatch(/<script|<link|<iframe|<img/);
+    expect(html).not.toMatch(/<script|<link|<iframe/);
+    // The only picture is Marchante's own wordmark (SPEC 07), served from this site.
+    const images = html.match(/<img[^>]*>/g) ?? [];
+    expect(images).toHaveLength(1);
+    expect(images[0]).toMatch(/alt="Marchante"/);
+    expect(images[0]).toMatch(/src="\/[^/"][^"]*wordmark[^"]*\.webp"/);
   });
 });
