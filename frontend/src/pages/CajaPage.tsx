@@ -27,6 +27,7 @@ import type { PaymentEvent } from "../lib/types";
 import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/voiceBank";
 import { GiftIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
+import Wordmark from "../components/Wordmark";
 import NotFound from "./NotFound";
 
 const LIST_MAX = 50;
@@ -287,7 +288,9 @@ export default function CajaPage() {
 
   if (!active || stall.state !== "ready") {
     return (
-      <main className="screen center">
+      <main className="screen center caja-start">
+        {/* The brand only here, modest; never while selling (SPEC 07 section 5). */}
+        <Wordmark className="wordmark-caja" />
         <p className="eyebrow">Caja</p>
         {stall.state === "ready" && <h1 className="stall-name">{stall.name}</h1>}
         {stall.state === "loading" && (
@@ -309,6 +312,7 @@ export default function CajaPage() {
             <button className="primary huge" onClick={activate} disabled={stall.state !== "ready"}>
               Activar sonido
             </button>
+            <p className="chalan-line">Tu Chalán te avisa cada pago.</p>
             <p className="hint">Toca una vez para que el celular diga cada pago en voz alta.</p>
             {/* Only here, never while selling (SPEC 06 section 4.2). */}
             {stall.state === "ready" && <InstallInvite page="caja" />}

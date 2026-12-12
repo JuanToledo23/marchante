@@ -482,13 +482,14 @@ button {
   font-weight: 700;
 }
 
-/* Full width, high contrast, until the next payment replaces it. */
+/* The pilón moment: a yellow band with black text (9.5:1), full width, until the next payment replaces it. */
 .reward-banner {
   margin: 0.75rem -1rem -1.25rem;
   padding: 1rem;
   border-radius: 0 0 16px 16px;
-  background: var(--fg);
-  color: #fff;
+  border-top: 3px solid var(--negro);
+  background: var(--amarillo-calido);
+  color: var(--negro);
   font-size: 1.5rem;
   font-weight: 800;
   line-height: 1.2;
@@ -526,8 +527,9 @@ button {
   gap: 0.3rem;
   padding: 0 0.5rem;
   border-radius: 8px;
-  background: var(--fg);
-  color: #fff;
+  border: 2px solid var(--negro);
+  background: var(--amarillo-calido);
+  color: var(--negro);
 }
 
 /* --- Owner page (SPEC 02 section 5.6): taps only, targets >= 56 px -------- */
@@ -833,6 +835,7 @@ button {
 .period-button {
   padding: 0.25rem 0;
   min-width: 0;
+  letter-spacing: -0.01em; /* "Semana" in Atkinson, a quarter of 360 px */
   font-size: 1rem; /* 18 px: "Semana" fits a quarter of 360 px */
   font-weight: 700;
 }
@@ -1923,6 +1926,12 @@ a.button-link {
  * without the browser's "background graphics" option.
  */
 
+.wordmark {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
 /* Amounts: the plain font, bold, figures of equal width. */
 .last-amount,
 .sales-amount,
@@ -1930,4 +1939,30 @@ a.button-link {
 .stepper-value,
 .figures dd {
   font-feature-settings: "tnum" 1;
+}
+
+/* Caja, "Activar sonido" screen: the wordmark modest, above everything. */
+.wordmark-caja {
+  width: 200px;
+}
+
+.chalan-line {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+/* A small wordmark in a page header (owner page, privacy notice). */
+.wordmark-small {
+  width: 128px;
+}
+
+.owner-brand {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+
+.owner-brand .eyebrow {
+  padding-bottom: 0.2rem;
 }

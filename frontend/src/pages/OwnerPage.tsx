@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
+import Wordmark from "../components/Wordmark";
 import { ApiError, api } from "../lib/api";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
@@ -110,8 +111,11 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
   };
   return (
     <main className="screen owner owner-page">
-      <header>
-        <p className="eyebrow">Tu puesto</p>
+      <header className="owner-header">
+        <p className="owner-brand">
+          <Wordmark className="wordmark-small" />
+          <span className="eyebrow">Tu puesto</span>
+        </p>
         <h1 className="stall-name">{name}</h1>
       </header>
 
