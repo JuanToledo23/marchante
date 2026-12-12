@@ -442,6 +442,8 @@ reutilizó código de otros proyectos. Lo que sí es de terceros:
   texto a voz (**voz generada con inteligencia artificial**), voz «JavierVite -
   Serious & Friendly», modelo `eleven_v4`. Solo se usa al generar los
   archivos; la app no lo llama.
+- ElevenLabs Sound Effects: los dos sonidos de aviso de la Caja (pago y
+  pilón) se generaron con él (**audio generado con inteligencia artificial**).
 
 **Bibliotecas del backend** (`backend/pyproject.toml`): FastAPI, Starlette,
 Uvicorn, SQLAlchemy, asyncpg, Alembic, Pydantic y pydantic-settings, httpx,

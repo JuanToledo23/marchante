@@ -1152,3 +1152,28 @@ calls ElevenLabs.
 - **Voluntary participants beyond table 1.** codi.org.mx lists institutions
   too, but its names did not come through in the fetched page; only
   Banxico's table was used.
+
+## I. Notification sounds
+
+- **ADR-25, recorded payment and pilón sounds, with the old bell as
+  fallback.** The two bells synthesized with Web Audio (two rising tones for
+  a payment, three for a pilón) are replaced by two recorded sounds made with
+  ElevenLabs Sound Effects. `scripts/build_notification_sounds.py` (ffmpeg,
+  no network) turns the git-ignored sources in `audio_raw/sonidos/` into
+  `frontend/src/sounds/pago.mp3` and `pilon.mp3`: silence trimmed with about
+  10 ms kept, 5 ms fades, cut at 1.2 s (payment) or 2.0 s (pilón) with a
+  150 ms fade out when longer, then leveled with the voice clips' own rule
+  and values (RMS target -18 dBFS, peak ceiling -1 dBFS) so sound and voice
+  feel like one product; mono MP3, 44.1 kHz, 96 kbps. The payment sound was
+  cut (1.56 s after trimming, 1.20 s final); the pilón sound was not (1.83
+  s). Both reach the peak ceiling before the RMS target (about -22 and -21
+  dBFS RMS): a percussive sound cannot be as dense as speech without
+  clipping. Vite bundles them like the app's scripts, with a content hash in
+  the file name (`/assets/pago-<hash>.mp3`), so a phone never keeps a stale
+  sound. "Activar sonido" fetches and decodes both through the AudioContext
+  it unlocked, so they play at once and offline; the voice starts 150 ms
+  after the sound really ends (its decoded duration, never a fixed number).
+  If a sound fails to load or decode, or cannot play, the Caja rings the old
+  synthesized bell for that announcement exactly as before and tries the
+  file again on the next one: the Caja is never silent because of a sound
+  file. "Repetir último" goes through the same path.
