@@ -13,6 +13,11 @@ export async function unlockAudio(): Promise<void> {
   if (audioContext.state === "suspended") await audioContext.resume();
 }
 
+/** Silence the chime and the recorded voice now; the next unlockAudio() resumes. */
+export function suspendAudio(): void {
+  void audioContext?.suspend().catch(() => undefined);
+}
+
 /**
  * The context "Activar sonido" unlocked, or null before the tap. The Chalán's
  * clips play through it, the same path as the chime (SPEC 05 section 6.2).

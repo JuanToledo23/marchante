@@ -174,3 +174,19 @@ describe("AnnouncementQueue with the pilón (SPEC 02)", () => {
     expect(log).toEqual(["Sin conexión"]);
   });
 });
+
+describe("AnnouncementQueue.clear (a Caja that lost access, SPEC 06)", () => {
+  it("drops what was not said yet; later announcements still play", async () => {
+    const { speaker, log } = recordingSpeaker();
+    const queue = new AnnouncementQueue(speaker);
+    queue.enqueueMessage("Uno");
+    queue.enqueueMessage("Dos");
+    queue.enqueueMessage("Tres");
+    queue.clear();
+    await queue.whenIdle();
+    expect(log).toEqual(["Uno"]); // already speaking when cleared
+    queue.enqueueMessage("Cuatro");
+    await queue.whenIdle();
+    expect(log).toEqual(["Uno", "Cuatro"]);
+  });
+});

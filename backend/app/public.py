@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db import session_dep
-from app.models import Stall
+from app.models import Device, Stall
 
 router = APIRouter(prefix="/api/public")
 
@@ -30,12 +30,21 @@ async def demo(session: Annotated[AsyncSession, Depends(session_dep)]) -> dict[s
     caja_token = settings.demo_caja_token.strip()
     if not public_id or not caja_token:
         return {"enabled": False}
+    # The demo's Caja link is a device of the demo stall (SPEC 06), and must be
+    # usable: the home page never links to a Caja that would refuse it.
     stall = await session.scalar(
-        select(Stall).where(Stall.public_id == public_id, Stall.caja_token == caja_token)
+        select(Stall)
+        .join(Device, Device.stall_id == Stall.id)
+        .where(
+            Stall.public_id == public_id,
+            Device.token == caja_token,
+            Device.active.is_(True),
+            Device.deleted_at.is_(None),
+        )
     )
     if stall is None:
         return {"enabled": False}
-    return {"enabled": True, "caja_path": f"/caja/{stall.caja_token}", "qr_path": f"/qr/{stall.public_id}"}
+    return {"enabled": True, "caja_path": f"/caja/{caja_token}", "qr_path": f"/qr/{stall.public_id}"}
 
 
 @router.get("/site")

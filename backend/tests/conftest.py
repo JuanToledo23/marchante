@@ -50,7 +50,7 @@ async def clean_tables(migrated_database) -> None:
     async with get_engine().begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE payer_stall_stats, payments, webhook_events, webhook_rejections, stalls RESTART IDENTITY CASCADE"
+                "TRUNCATE payer_stall_stats, payments, webhook_events, webhook_rejections, devices, stalls RESTART IDENTITY CASCADE"
             )
         )
         await conn.execute(text("ALTER SEQUENCE stall_numref_seq RESTART WITH 1"))

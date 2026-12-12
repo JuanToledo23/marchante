@@ -1639,3 +1639,19 @@ a.button-link {
     font-size: 11pt;
   }
 }
+
+/* --- Caja: "Caja N" and the no-access screen ------------------------------------ */
+
+.device-label {
+  color: var(--muted);
+  text-align: center;
+  align-self: center;
+}
+
+.no-access-title {
+  font-size: 2rem;
+}
+
+.no-access-text {
+  font-size: 1.375rem;
+}

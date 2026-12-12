@@ -61,6 +61,12 @@ export interface CajaPayments {
   server_now: string;
 }
 
+export interface CajaStall {
+  name: string;
+  /** "Caja N": which of the stall's phones this link is (SPEC 06). */
+  device_number: number;
+}
+
 export interface OwnerStall {
   name: string;
   pilon: PilonSettings;
@@ -79,7 +85,7 @@ export const api = {
   publicDemo: () => request<PublicDemo>("/api/public/demo"),
   publicSite: () => request<{ host: string }>("/api/public/site"),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
-  cajaStall: (token: string) => request<{ name: string }>(`/api/caja/${encodeURIComponent(token)}`),
+  cajaStall: (token: string) => request<CajaStall>(`/api/caja/${encodeURIComponent(token)}`),
   cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),
   cajaEventsUrl: (token: string, after: number) =>
     `/api/caja/${encodeURIComponent(token)}/events?after=${after}`,

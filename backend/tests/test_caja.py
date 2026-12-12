@@ -255,11 +255,17 @@ async def test_sse_subscribes_only_while_the_stream_runs():
     assert broadcaster.subscriber_count(stall_id) == 0
 
 
-async def test_sse_replay_is_not_capped(live_server, monkeypatch):
-    """Regression: replay stopped after 500 payments; the rest of an outage was lost."""
+async def test_sse_replay_covers_the_window_without_a_count_cap(live_server, monkeypatch):
+    """Inside the replay window nothing is lost and there is no count cap (the
+    regression: replay stopped after 500 payments); payments received before the
+    window are never replayed, even with `?after=0` (SPEC 06 review, L4)."""
     monkeypatch.setattr(stalls, "REPLAY_PAGE", 2)
     stall_id = await make_stall()
-    ids = [await insert_payment(stall_id, 100 + i, datetime.now(UTC)) for i in range(5)]
+    now = datetime.now(UTC)
+    old = stalls.REPLAY_WINDOW + timedelta(minutes=1)
+    for i in range(3):
+        await insert_payment(stall_id, 900 + i, now - old)
+    ids = [await insert_payment(stall_id, 100 + i, now - timedelta(minutes=5 - i)) for i in range(5)]
     async with httpx.AsyncClient(base_url=live_server, timeout=5) as http:
         async with http.stream("GET", f"/api/caja/{TOKEN}/events?after=0") as resp:
             events = await read_events(resp, 6)

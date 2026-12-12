@@ -13,7 +13,15 @@ import {
 import { formatMoney, formatTime } from "../lib/format";
 import { isCounted, pilonFromEvent } from "../lib/pilon";
 import { NotificationSounds } from "../lib/notificationSounds";
-import { browserSpeaker, primeSpeech, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
+import {
+  browserSpeaker,
+  primeSpeech,
+  speakNow,
+  stopSpeech,
+  suspendAudio,
+  unlockAudio,
+  warmUpVoices,
+} from "../lib/speech";
 import type { PaymentEvent } from "../lib/types";
 import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/voiceBank";
 import { GiftIcon } from "../components/Icons";
@@ -29,7 +37,15 @@ interface ListedPayment extends PaymentEvent {
   live: boolean;
 }
 
-type StallLoad = { state: "loading" } | { state: "ready"; name: string } | { state: "error"; message: string } | { state: "notFound" };
+type StallLoad =
+  | { state: "loading" }
+  | { state: "ready"; name: string; device: number }
+  | { state: "error"; message: string }
+  | { state: "notFound" }
+  /** This phone's link was switched off or deleted by the owner (SPEC 06 section 2.2). */
+  | { state: "noAccess" };
+
+const isNoAccess = (err: unknown) => err instanceof ApiError && err.status === 403;
 
 export default function CajaPage() {
   const { token = "" } = useParams();
@@ -55,15 +71,22 @@ export default function CajaPage() {
   const reconnectTimerRef = useRef<number | undefined>(undefined);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const connectRef = useRef<() => void>(() => undefined);
+  // No access: nothing reconnects, nothing is said, until the owner switches it on.
+  const deniedRef = useRef(false);
+  const activeRef = useRef(false);
+  activeRef.current = active;
 
   const loadStall = useCallback(() => {
     setStall({ state: "loading" });
     api
       .cajaStall(token)
-      .then((s) => setStall({ state: "ready", name: s.name }))
+      .then((s) => setStall({ state: "ready", name: s.name, device: s.device_number }))
       .catch((err) => {
         if (err instanceof ApiError && err.status === 404) setStall({ state: "notFound" });
-        else setStall({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar la Caja." });
+        else if (isNoAccess(err)) {
+          deniedRef.current = true;
+          setStall({ state: "noAccess" });
+        } else setStall({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar la Caja." });
       });
   }, [token]);
 
@@ -96,6 +119,21 @@ export default function CajaPage() {
     [queue],
   );
 
+  /** Stop everything: the stream, reconnecting, the voice and the sounds. */
+  const loseAccess = useCallback(() => {
+    if (deniedRef.current) return;
+    deniedRef.current = true;
+    sourceRef.current?.close();
+    sourceRef.current = null;
+    window.clearTimeout(reconnectTimerRef.current);
+    queue.clear();
+    stopSpeech();
+    suspendAudio();
+    connRef.current = initialConnection;
+    setConn(initialConnection);
+    setStall({ state: "noAccess" });
+  }, [queue]);
+
   const handlePayment = useCallback(
     (event: PaymentEvent) => {
       if (lastIdRef.current === null || event.id > lastIdRef.current) lastIdRef.current = event.id;
@@ -111,6 +149,7 @@ export default function CajaPage() {
   );
 
   const connect = useCallback(async () => {
+    if (deniedRef.current) return;
     dispatch({ type: "connect", now: Date.now() });
     if (lastIdRef.current === null) {
       try {
@@ -118,17 +157,21 @@ export default function CajaPage() {
         today.payments.forEach((p) => queue.markSeen(p.id));
         setPayments(today.payments.map((p) => ({ ...p, offline: false, live: false })));
         lastIdRef.current = today.last_payment_id;
-      } catch {
-        dispatch({ type: "error", now: Date.now() });
+      } catch (err) {
+        if (isNoAccess(err)) loseAccess();
+        else dispatch({ type: "error", now: Date.now() });
         return;
       }
     }
+    if (deniedRef.current) return;
     sourceRef.current?.close();
     const source = new EventSource(api.cajaEventsUrl(token, lastIdRef.current ?? 0));
     sourceRef.current = source;
     const isCurrent = () => sourceRef.current === source;
     source.onopen = () => isCurrent() && dispatch({ type: "open", now: Date.now() });
     source.addEventListener("heartbeat", () => isCurrent() && dispatch({ type: "activity", now: Date.now() }));
+    // The owner switched this phone off or deleted it: the server ends the stream.
+    source.addEventListener("revoked", () => isCurrent() && loseAccess());
     source.addEventListener("payment", (message) => {
       if (!isCurrent()) return;
       dispatch({ type: "activity", now: Date.now() });
@@ -144,8 +187,32 @@ export default function CajaPage() {
       // browser's retry, so a silently dead connection and an error behave the same.
       source.close();
       dispatch({ type: "error", now: Date.now() });
+      // A refused stream looks like any other error to EventSource: ask why.
+      api.cajaStall(token).catch((err) => isNoAccess(err) && loseAccess());
     };
-  }, [dispatch, handlePayment, queue, token]);
+  }, [dispatch, handlePayment, loseAccess, queue, token]);
+
+  /** "Intentar de nuevo", and the page coming back into view: switched on again? */
+  const retryAccess = useCallback(async () => {
+    try {
+      const s = await api.cajaStall(token);
+      deniedRef.current = false;
+      setStall({ state: "ready", name: s.name, device: s.device_number });
+      if (activeRef.current) {
+        void unlockAudio(); // inside the tap when it came from the button
+        void connect();
+      }
+    } catch {
+      /* still no access, or no internet: stay on this screen */
+    }
+  }, [connect, token]);
+
+  useEffect(() => {
+    if (stall.state !== "noAccess") return;
+    const onVisible = () => document.visibilityState === "visible" && void retryAccess();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [stall.state, retryAccess]);
 
   connectRef.current = () => void connect();
 
@@ -187,7 +254,7 @@ export default function CajaPage() {
 
   useEffect(() => {
     if (!active) return;
-    const ticker = window.setInterval(() => dispatch({ type: "tick", now: Date.now() }), TICK_MS);
+    const ticker = window.setInterval(() => !deniedRef.current && dispatch({ type: "tick", now: Date.now() }), TICK_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") {
         void requestWakeLock();
@@ -211,6 +278,7 @@ export default function CajaPage() {
   );
 
   if (stall.state === "notFound") return <NotFound />;
+  if (stall.state === "noAccess") return <NoAccessScreen onRetry={() => void retryAccess()} />;
 
   if (!active || stall.state !== "ready") {
     return (
@@ -237,6 +305,7 @@ export default function CajaPage() {
               Activar sonido
             </button>
             <p className="hint">Toca una vez para que el celular diga cada pago en voz alta.</p>
+            {stall.state === "ready" && <DeviceLabel number={stall.device} />}
           </>
         )}
       </main>
@@ -321,6 +390,25 @@ export default function CajaPage() {
       )}
 
       <p className="fixed-note">Mantén esta pantalla encendida y el celular conectado a la corriente.</p>
+      <DeviceLabel number={stall.device} />
+    </main>
+  );
+}
+
+/** "Caja N", small: lets the owner tell the stall's phones apart. */
+function DeviceLabel({ number }: { number: number }) {
+  return <p className="device-label">Caja {number}</p>;
+}
+
+/** The owner switched this phone off or deleted it (SPEC 06 section 2.2). */
+export function NoAccessScreen({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main className="screen center no-access">
+      <h1 className="no-access-title">Este celular ya no tiene acceso</h1>
+      <p className="no-access-text">Pídele al dueño que lo active.</p>
+      <button className="primary huge" onClick={onRetry}>
+        Intentar de nuevo
+      </button>
     </main>
   );
 }

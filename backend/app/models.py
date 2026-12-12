@@ -76,6 +76,37 @@ class Stall(Base):
     )
 
 
+# Caja links per stall (SPEC 06 section 2.1): one row per worker's phone.
+DEVICES_MAX = 5
+
+
+class Device(Base):
+    """One Caja link of a stall. Deleting is soft: the row keeps its number and
+    token, so the number is never handed out again and the token never works again.
+    """
+
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    stall_id: Mapped[int] = mapped_column(ForeignKey("stalls.id"), nullable=False)
+    # "Caja N": 1, 2, 3… per stall, never reused (the next is the highest ever + 1).
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
+    # The Caja link's key (/caja/{token}), 128 random bits like stalls.caja_token.
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # When its live stream last connected (and at most once a minute while it stays).
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("stall_id", "number", name="uq_devices_stall_number"),
+        CheckConstraint("number >= 1", name="ck_devices_number"),
+    )
+
+
 class WebhookEvent(Base):
     __tablename__ = "webhook_events"
 

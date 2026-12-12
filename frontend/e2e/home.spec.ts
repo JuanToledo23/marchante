@@ -6,6 +6,8 @@ import { createStall, expectMobileAcceptance, postWebhook, shoot, signedWebhook,
 
 function removeDemoStall(): void {
   // Rename any earlier demo stall away, so the configured ids name no stall.
+  // The Caja link lives in the devices table since stage 6 (SPEC 06).
+  sql(`UPDATE devices SET token = 'old-' || token WHERE token = '${DEMO_CAJA_TOKEN}'`);
   sql(`UPDATE stalls SET public_id = 'old' || id, caja_token = 'old-' || caja_token
        WHERE public_id = '${DEMO_STALL_PUBLIC_ID}' OR caja_token = '${DEMO_CAJA_TOKEN}'`);
 }
@@ -15,6 +17,8 @@ async function makeDemoStall(request: Parameters<typeof createStall>[0]) {
   const stall = await createStall(request, "Puesto de demostración", null);
   sql(`UPDATE stalls SET public_id = '${DEMO_STALL_PUBLIC_ID}', caja_token = '${DEMO_CAJA_TOKEN}'
        WHERE public_id = '${stall.publicId}'`);
+  sql(`UPDATE devices SET token = '${DEMO_CAJA_TOKEN}'
+       WHERE number = 1 AND stall_id = (SELECT id FROM stalls WHERE public_id = '${DEMO_STALL_PUBLIC_ID}')`);
   return { ...stall, publicId: DEMO_STALL_PUBLIC_ID, cajaPath: `/caja/${DEMO_CAJA_TOKEN}`, qrPath: `/qr/${DEMO_STALL_PUBLIC_ID}` };
 }
 

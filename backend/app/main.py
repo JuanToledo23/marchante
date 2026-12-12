@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, owner, public, stalls, summary, webhooks
+from app import admin, devices, owner, public, stalls, summary, webhooks
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.reconcile import Reconciler
@@ -74,6 +74,7 @@ def create_app() -> FastAPI:
     app.include_router(stalls.router)
     app.include_router(owner.router)
     app.include_router(summary.router)
+    app.include_router(devices.router)
     app.include_router(public.router)
 
     @app.get("/api/health")

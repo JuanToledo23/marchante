@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
-from app.models import Stall, stall_numref_seq
+from app.models import Device, Stall, stall_numref_seq
 from app.security import admin_limiter, tokens_match
 from app.serializers import iso
 
@@ -109,7 +109,7 @@ async def create_stall(
     holder = (payload.account_holder_name or "").strip() or None
 
     public_id = secrets.token_urlsafe(6)  # 8 URL-safe characters
-    caja_token = secrets.token_urlsafe(16)  # 128 random bits
+    caja_token = secrets.token_urlsafe(16)  # 128 random bits; device 1's token
     owner_token = secrets.token_urlsafe(16)  # 128 random bits (ADR-13)
     num_ref = num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
     await session.rollback()  # end the read transaction; nothing persisted yet
@@ -126,7 +126,7 @@ async def create_stall(
             detail="No se pudo crear el código QR con el banco. No se guardó nada; intenta de nuevo.",
         ) from exc
 
-    # 2. Persist the stall.
+    # 2. Persist the stall and its device 1 (its first Caja link), in one transaction.
     stall = Stall(
         public_id=public_id,
         caja_token=caja_token,
@@ -138,6 +138,8 @@ async def create_stall(
     )
     try:
         session.add(stall)
+        await session.flush()
+        session.add(Device(stall_id=stall.id, number=1, token=caja_token, active=True))
         await session.commit()
     except Exception as exc:
         await session.rollback()

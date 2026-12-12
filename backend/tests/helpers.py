@@ -14,7 +14,7 @@ from app.db import get_engine
 TEST_CLABE = "012180098765432107"
 OTHER_CLABE = "072180011223344556"
 
-ALL_TABLES = ("stalls", "webhook_events", "webhook_rejections", "payments", "payer_stall_stats")
+ALL_TABLES = ("stalls", "devices", "webhook_events", "webhook_rejections", "payments", "payer_stall_stats")
 
 
 def qr_payment_body(
@@ -88,8 +88,9 @@ async def make_stall(
     token: str = "caja-token-test-0001",
     owner_token: str | None = None,
 ) -> int:
+    """A stall and its device 1, whose token is `token` (as admin creates them)."""
     async with get_engine().begin() as conn:
-        return (
+        stall_id = (
             await conn.execute(
                 text(
                     "INSERT INTO stalls (public_id, caja_token, owner_token, name, pey_qr_id, qr_string) "
@@ -104,3 +105,7 @@ async def make_stall(
                 },
             )
         ).scalar_one()
+        await conn.execute(
+            text("INSERT INTO devices (stall_id, number, token) VALUES (:s, 1, :t)"), {"s": stall_id, "t": token}
+        )
+        return stall_id

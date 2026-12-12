@@ -85,6 +85,11 @@ export class AnnouncementQueue {
     this.push({ text, chime: null, voice: clip ? { kind: "clip", clip } : null });
   }
 
+  /** Drop everything not yet started (the device lost access: nothing more is said). */
+  clear(): void {
+    this.items.length = 0;
+  }
+
   get pending(): number {
     return this.items.length + (this.running ? 1 : 0);
   }
