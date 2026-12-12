@@ -19,3 +19,15 @@ export function BarsIcon() {
     </svg>
   );
 }
+
+/** Celulares: a phone. */
+export function PhoneIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 3v13h8V5Zm4 14.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"
+      />
+    </svg>
+  );
+}

@@ -242,7 +242,7 @@ function share(stallName: string, s: Summary) {
  * silently. `noopener` is not passed because it makes window.open return null
  * even on success; the opener is cut by hand.
  */
-function openWhatsApp(url: string) {
+export function openWhatsApp(url: string) {
   const tab = window.open(url, "_blank");
   if (tab) tab.opener = null;
   else window.location.href = url;

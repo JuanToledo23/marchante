@@ -67,6 +67,23 @@ export interface CajaStall {
   device_number: number;
 }
 
+/** One of the stall's Caja links, as the owner sees it (SPEC 06 section 2.3). */
+export interface Device {
+  number: number;
+  active: boolean;
+  /** Its live stream is open right now. */
+  connected: boolean;
+  last_seen_at: string | null;
+  /** Origin-free: the page builds the full link on its own host. */
+  caja_path: string;
+}
+
+export interface DeviceList {
+  devices: Device[];
+  max: number;
+  server_now: string;
+}
+
 export interface OwnerStall {
   name: string;
   pilon: PilonSettings;
@@ -82,6 +99,19 @@ export const api = {
     }),
   ownerSummary: (ownerToken: string, period: Period) =>
     request<Summary>(`/api/owner/${encodeURIComponent(ownerToken)}/summary?period=${period}`),
+  ownerDevices: (ownerToken: string) => request<DeviceList>(`/api/owner/${encodeURIComponent(ownerToken)}/devices`),
+  addDevice: (ownerToken: string) =>
+    request<Device>(`/api/owner/${encodeURIComponent(ownerToken)}/devices`, { method: "POST" }),
+  switchDevice: (ownerToken: string, number: number, active: boolean) =>
+    request<Device>(`/api/owner/${encodeURIComponent(ownerToken)}/devices/${number}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active }),
+    }),
+  deleteDevice: (ownerToken: string, number: number) =>
+    request<{ deleted: number }>(`/api/owner/${encodeURIComponent(ownerToken)}/devices/${number}`, {
+      method: "DELETE",
+    }),
   publicDemo: () => request<PublicDemo>("/api/public/demo"),
   publicSite: () => request<{ host: string }>("/api/public/site"),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),

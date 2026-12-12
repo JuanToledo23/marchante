@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { BarsIcon, GiftIcon } from "../components/Icons";
+import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
 import { ApiError, api } from "../lib/api";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
@@ -16,6 +16,7 @@ import {
   type PilonSettings,
 } from "../lib/pilon";
 import { browserSpeaker, primeSpeech, unlockAudio, warmUpVoices } from "../lib/speech";
+import CelularesSection from "./CelularesSection";
 import NotFound from "./NotFound";
 import SalesSection from "./SalesSection";
 
@@ -26,10 +27,11 @@ type Load =
   | { state: "notFound" };
 
 /**
- * The owner's door: /dueno/{owner_token}. Two sections, switched by two large
- * buttons fixed at the bottom: Ventas (the default, SPEC 03) and Pilón (the
- * rule, SPEC 02 section 5.6). The section and the period live in the URL hash,
- * so a reload stays in place. No text input anywhere.
+ * The owner's door: /dueno/{owner_token}. Three sections, switched by large
+ * buttons fixed at the bottom: Ventas (the default, SPEC 03), Pilón (the rule,
+ * SPEC 02 section 5.6) and Celulares (the stall's Caja links, SPEC 06). The
+ * section and the period live in the URL hash, so a reload stays in place. No
+ * text input anywhere.
  */
 export default function OwnerPage() {
   const { token = "" } = useParams();
@@ -121,6 +123,9 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
       <div className="owner-section-wrap" hidden={view.section !== "pilon"}>
         <PilonSection token={token} initial={initial} />
       </div>
+      <div className="owner-section-wrap" hidden={view.section !== "celulares"}>
+        <CelularesSection token={token} stallName={name} active={view.section === "celulares"} />
+      </div>
 
       <nav className="owner-nav" aria-label="Secciones">
         <div className="owner-nav-inner">
@@ -139,6 +144,14 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
             onClick={() => show("pilon")}
           >
             <GiftIcon /> Pilón
+          </button>
+          <button
+            type="button"
+            className={view.section === "celulares" ? "nav-button selected" : "nav-button"}
+            aria-pressed={view.section === "celulares"}
+            onClick={() => show("celulares")}
+          >
+            <PhoneIcon /> Celulares
           </button>
         </div>
       </nav>
