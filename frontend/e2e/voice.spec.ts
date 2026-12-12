@@ -3,6 +3,7 @@
  * plays the expected clips after the bell; with a clip missing, the whole
  * announcement is said with the phone's voice. The clips are tiny synthetic
  * WAV files (not real voice audio) served under /voz/ through the real CSP.
+ * The payment sound (ADR-25) is the real bundled asset.
  */
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
@@ -69,15 +70,28 @@ async function serveVoiceBank(page: Page): Promise<string[]> {
   return requested;
 }
 
-/** Record, in order, each chime (oscillators) and each clip played (buffer sources). */
+/**
+ * Record, in order, each old bell (oscillators), each notification sound and
+ * each clip played (buffer sources). A sound is named after the bundled file
+ * its bytes came from ("sound:pago"); a clip by the id inside its WAV.
+ */
 async function recordAudio(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const played: string[] = [];
     (window as unknown as { __played: string[] }).__played = played;
+    const sources = new WeakMap<ArrayBuffer, string>();
+    const arrayBuffer = Response.prototype.arrayBuffer;
+    Response.prototype.arrayBuffer = function (this: Response) {
+      const sound = /\/assets\/(pago|pilon)-[^/]*\.mp3$/.exec(new URL(this.url, location.href).pathname)?.[1];
+      return arrayBuffer.call(this).then((bytes) => {
+        if (sound) sources.set(bytes, `sound:${sound}`);
+        return bytes;
+      });
+    };
     const decode = BaseAudioContext.prototype.decodeAudioData;
     BaseAudioContext.prototype.decodeAudioData = function (this: BaseAudioContext, bytes: ArrayBuffer, ...rest: unknown[]) {
       const text = new TextDecoder("latin1").decode(bytes);
-      const id = /clip:([a-z0-9-]+);/.exec(text)?.[1] ?? "?";
+      const id = sources.get(bytes) ?? /clip:([a-z0-9-]+);/.exec(text)?.[1] ?? "?";
       return (decode as (...a: unknown[]) => Promise<AudioBuffer>).call(this, bytes, ...rest).then((buffer) => {
         (buffer as AudioBuffer & { __clip?: string }).__clip = id;
         return buffer;
@@ -116,17 +130,19 @@ test("the Chalán says a payment with its clips, and falls back whole when one i
   expect(new Set(requested)).toEqual(FIXED);
   expect(await spoken(page)).toEqual([]);
 
-  // A payment: the bell, then amount, centavos, bank and progress, in that order.
+  // A payment: the payment sound, then amount, centavos, bank and progress, in that order.
   await postWebhook(request, signedWebhook(stall, { amountPesos: 187.5 }));
   await expect(page.locator(".last-amount")).toHaveText("$187.50");
   await expect
     .poll(() => played(page))
-    .toEqual(["saludo", "bell", "rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]);
+    .toEqual(["saludo", "sound:pago", "rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]);
   expect(requested).toEqual(expect.arrayContaining(["rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]));
 
-  // "Repetir último": the same clips again, after the bell.
+  // "Repetir último": the same clips again, after the payment sound.
   await page.getByRole("button", { name: "Repetir último" }).click();
-  await expect.poll(async () => (await played(page)).slice(6)).toEqual(["bell", "rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]);
+  await expect
+    .poll(async () => (await played(page)).slice(6))
+    .toEqual(["sound:pago", "rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]);
 
   // No clip for "Lleva dos de cinco": the phone's voice says the whole announcement.
   await postWebhook(request, signedWebhook(stall, { amountPesos: 21 }));
@@ -134,7 +150,31 @@ test("the Chalán says a payment with its clips, and falls back whole when one i
   await expect.poll(() => spoken(page)).toEqual(["Recibiste veintiún pesos, de BBVA. Lleva dos de cinco."]);
   await page.waitForTimeout(300);
   const after = (await played(page)).slice(11);
-  expect(after).toEqual(["bell"]); // the bell, and no clip of this announcement
+  expect(after).toEqual(["sound:pago"]); // the sound, and no clip of this announcement
+});
+
+test("the payment sound is bundled with a content hash, and the old bell rings when it cannot load", async ({ page, request }) => {
+  const stall = await createStall(request, "Frutería El Chalán");
+  await serveVoiceBank(page);
+  await recordAudio(page);
+  await stubSpeech(page);
+  const soundUrls: string[] = [];
+  page.on("request", (r) => {
+    if (/\/assets\/(pago|pilon)-/.test(r.url())) soundUrls.push(new URL(r.url()).pathname);
+  });
+  await page.route(/\/assets\/pago-[^/]*\.mp3$/, (route) => route.fulfill({ status: 404, body: "Not found" }));
+  await page.goto(stall.cajaPath);
+  expect(soundUrls).toEqual([]); // nothing loads before the tap
+  await page.getByRole("button", { name: "Activar sonido" }).click();
+  await expect(page.locator(".caja-header [role=status]")).toHaveText("Conectado");
+  await expect.poll(() => soundUrls.length).toBe(2);
+  for (const url of soundUrls) expect(url).toMatch(/^\/assets\/(pago|pilon)-[A-Za-z0-9_-]{8,}\.mp3$/);
+  await expect.poll(() => played(page)).toEqual(["saludo"]);
+
+  await postWebhook(request, signedWebhook(stall, { amountPesos: 187.5 }));
+  await expect
+    .poll(() => played(page))
+    .toEqual(["saludo", "bell", "rec-p-187", "con-c-50", "banco-40012", "lleva-1-de-5"]);
 });
 
 test("'Sin conexión' plays from memory while the network is down", async ({ page, request }) => {

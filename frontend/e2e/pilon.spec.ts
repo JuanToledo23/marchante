@@ -215,7 +215,10 @@ test("a reward after the owner lowers N shows N of N, not more", async ({ page, 
     data: { enabled: true, every: 3, say_progress: true, min_centavos: null },
   });
   await pay(request, stall, 10);
-  await expect.poll(async () => (await spoken(page)).at(-1)).toBe("Recibiste diez pesos, de BBVA. Le toca su pilón.");
+  // Five announcements in a row, each after its notification sound (ADR-25): allow the queue time to reach the last.
+  await expect
+    .poll(async () => (await spoken(page)).at(-1), { timeout: 15_000 })
+    .toBe("Recibiste diez pesos, de BBVA. Le toca su pilón.");
   await expect(page.locator(".last .pilon-count")).toHaveText("3 de 3");
   await expect(page.locator(".last .marker.filled")).toHaveCount(3);
   await expect(banner(page)).toBeVisible();

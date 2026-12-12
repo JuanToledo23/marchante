@@ -58,7 +58,10 @@ export function chimeDurationMs(kind: ChimeKind): number {
   return Math.round((end + 0.07) * 1000);
 }
 
-/** Generated with Web Audio (no audio asset). */
+/**
+ * The original bell, synthesized with Web Audio (no audio asset). Since ADR-25
+ * it rings only when a notification sound cannot play (notificationSounds.ts).
+ */
 export async function playChime(kind: ChimeKind = "payment"): Promise<void> {
   const ctx = audioContext;
   if (!ctx) return;

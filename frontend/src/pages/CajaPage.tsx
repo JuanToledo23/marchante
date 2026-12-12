@@ -12,7 +12,8 @@ import {
 } from "../lib/connection";
 import { formatMoney, formatTime } from "../lib/format";
 import { isCounted, pilonFromEvent } from "../lib/pilon";
-import { primeSpeech, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
+import { NotificationSounds } from "../lib/notificationSounds";
+import { browserSpeaker, primeSpeech, speakNow, unlockAudio, warmUpVoices } from "../lib/speech";
 import type { PaymentEvent } from "../lib/types";
 import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/voiceBank";
 import { GiftIcon } from "../components/Icons";
@@ -41,8 +42,12 @@ export default function CajaPage() {
   const voiceRef = useRef<VoiceBank | null>(null);
   voiceRef.current ??= new VoiceBank(webAudioOutput());
   const voice = voiceRef.current;
+  // The payment and pilón sounds; the synthesized bell when one cannot play.
+  const soundsRef = useRef<NotificationSounds | null>(null);
+  soundsRef.current ??= new NotificationSounds(webAudioOutput());
+  const sounds = soundsRef.current;
   const queueRef = useRef<AnnouncementQueue | null>(null);
-  queueRef.current ??= new AnnouncementQueue(chalanSpeaker(voice));
+  queueRef.current ??= new AnnouncementQueue(chalanSpeaker(voice, { ...browserSpeaker, chime: (kind) => sounds.chime(kind) }));
   const queue = queueRef.current;
   const connRef = useRef<ConnectionState>(initialConnection);
   const sourceRef = useRef<EventSource | null>(null);
@@ -162,6 +167,7 @@ export default function CajaPage() {
   function activate() {
     if (voice.ready) {
       void unlockAudio(); // creates the AudioContext now, inside the tap
+      sounds.load();
       // The Chalán's greeting replaces "Sonido activado" (the phone's voice
       // says that only if the greeting cannot play). A silent utterance still
       // unlocks the phone's voice for any announcement that falls back to it.
@@ -171,6 +177,7 @@ export default function CajaPage() {
     } else {
       speakNow("Sonido activado");
       void unlockAudio();
+      sounds.load();
       voice.preloadFixed(); // in case the manifest is still on its way
     }
     void requestWakeLock();
