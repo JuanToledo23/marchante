@@ -38,6 +38,9 @@ export default defineConfig({
     locale: "es-MX",
     timezoneId: "America/Mexico_City",
     trace: "retain-on-failure",
+    // Tests intercept requests with page.route, which a service worker would
+    // bypass: blocked here, allowed only in offline.spec.ts (SPEC 06 section 5).
+    serviceWorkers: "block",
   },
   projects: [
     { name: "app", testIgnore: /dev-proxy\.spec\.ts/, use: { baseURL: APP_URL } },

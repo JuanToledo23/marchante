@@ -48,6 +48,17 @@ VOICE_MANIFEST = "voz/manifest.json"
 IMMUTABLE = "public, max-age=31536000, immutable"
 
 
+# The service worker (SPEC 06 section 5) is checked on every load, so a deploy's
+# new worker is picked up at once.
+SERVICE_WORKER = "sw.js"
+
+
+def static_cache_headers(path: str) -> dict[str, str] | None:
+    if path == SERVICE_WORKER:
+        return {"Cache-Control": "no-cache"}
+    return voice_cache_headers(path)
+
+
 def voice_cache_headers(path: str) -> dict[str, str] | None:
     if path == VOICE_MANIFEST:
         return {"Cache-Control": "no-cache"}
@@ -106,7 +117,7 @@ def create_app() -> FastAPI:
         async def spa(path: str) -> Response:
             candidate = (dist_path / path).resolve()
             if path and candidate.is_file() and candidate.is_relative_to(dist_path):
-                return FileResponse(candidate, headers=voice_cache_headers(path))
+                return FileResponse(candidate, headers=static_cache_headers(path))
             if path.startswith(VOICE_PREFIX):
                 # A missing clip or manifest is a 404, never the app's HTML: the
                 # Caja then speaks with the phone's voice (SPEC 05 section 6.3).

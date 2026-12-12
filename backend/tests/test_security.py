@@ -334,3 +334,11 @@ async def test_private_pages_point_at_their_own_manifest(spa_client, tmp_path):
     assert "apple-mobile-web-app-title" not in public
     # Whatever is in the address, it cannot break out of the attribute.
     assert 'href="/api/caja/a%22b%3Cc/manifest.webmanifest"' in odd
+
+
+async def test_service_worker_is_revalidated_on_every_load(spa_client, tmp_path):
+    (tmp_path / "sw.js").write_text("self.addEventListener('fetch', () => {});")
+    response = await spa_client.get("/sw.js")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert_security_headers(response)

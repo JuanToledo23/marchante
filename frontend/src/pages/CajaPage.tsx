@@ -13,6 +13,7 @@ import {
 import { formatMoney, formatTime } from "../lib/format";
 import { isCounted, pilonFromEvent } from "../lib/pilon";
 import { NotificationSounds } from "../lib/notificationSounds";
+import { registerServiceWorker } from "../lib/serviceWorker";
 import {
   browserSpeaker,
   primeSpeech,
@@ -90,6 +91,9 @@ export default function CajaPage() {
         } else setStall({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar la Caja." });
       });
   }, [token]);
+
+  // Opens without internet once installed (SPEC 06 section 5).
+  useEffect(() => registerServiceWorker("/caja/"), []);
 
   useEffect(() => {
     document.title = "Caja · Marchante";

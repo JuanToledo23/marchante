@@ -17,6 +17,7 @@ import {
   type PilonSettings,
 } from "../lib/pilon";
 import { browserSpeaker, primeSpeech, unlockAudio, warmUpVoices } from "../lib/speech";
+import { registerServiceWorker } from "../lib/serviceWorker";
 import CelularesSection from "./CelularesSection";
 import NotFound from "./NotFound";
 import SalesSection from "./SalesSection";
@@ -57,6 +58,9 @@ export default function OwnerPage() {
     warmUpVoices();
     fetchStall();
   }, [fetchStall]);
+
+  // Opens without internet once installed (SPEC 06 section 5).
+  useEffect(() => registerServiceWorker("/dueno/"), []);
 
   if (load.state === "notFound") return <NotFound />;
   if (load.state === "loading") {
