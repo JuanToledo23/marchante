@@ -10,6 +10,12 @@ del banco (con las manos ocupadas o sucias), puede cobrar alguien que no tiene
 acceso a la cuenta, y una captura de pantalla falsa no sirve de nada: solo se
 anuncia lo que confirma el sistema de pagos.
 
+Cada trabajador puede tener **su propio celular de cobro**: el dueño agrega
+hasta cinco «Cajas» desde su página, con un código que el trabajador escanea,
+y puede apagarlas o borrarlas cuando quiera. La Caja y la página del dueño se
+pueden **instalar como app** en el celular (es una invitación, nunca un
+requisito).
+
 Además, Marchante **reconoce a los clientes que regresan** y avisa en voz alta
 cuándo le toca su **pilón** (el extra que el marchante le da a su cliente de
 siempre): «Recibiste ciento ochenta y siete pesos, de BBVA. Le toca su
@@ -26,6 +32,10 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   borrado que funciona, y el endurecimiento de seguridad.
 - **Etapa 5** (`SPEC_05_voz_chalan.md`): «el Chalán», una voz propia de
   Marchante, igual en todos los celulares.
+- **Etapa 6** (`SPEC_06_celulares_y_app.md`): un enlace de Caja por celular
+  de cada trabajador, que el dueño agrega, apaga o borra; renovar el enlace
+  del dueño desde `/admin`; e instalar la Caja y la página del dueño como app,
+  que abre aunque no haya internet y dice «Sin conexión».
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
@@ -69,8 +79,13 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
 
 1. **Admin** (`/admin`): con el token de administrador se crea un puesto con
    solo su nombre. Se obtienen tres enlaces: la página del QR (pública), la
-   Caja (privada, para quien cobra) y la página del Dueño (privada, para sus
-   ventas y la regla del pilón).
+   Caja (privada, para quien cobra; es la «Caja 1» del puesto) y la página
+   del Dueño (privada, para sus ventas, la regla del pilón y sus celulares).
+   **Renovar enlace del dueño** crea un enlace nuevo del dueño (tras
+   confirmar «El enlace anterior dejará de servir. ¿Renovar?») y el anterior
+   deja de servir al momento. Renovar el enlace del dueño no cambia los
+   enlaces de las Cajas: quien tuvo el enlace anterior pudo copiarlos, así que
+   conviene revisar Celulares y borrar los que no se reconozcan.
 2. **Página del QR** (`/qr/{id}`): muestra el QR tal como lo entrega pey, con
    la instrucción «Escanea desde la app de tu banco, escribe el monto y
    aprueba». Se imprime en una sola hoja.
@@ -81,7 +96,9 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
    cuando el pilón está encendido (con la compra mínima si el dueño puso una:
    «Cada 5 compras de $50 o más, tu pilón.») y el titular de la cuenta. Sin
    logotipos de bancos ni de CoDi.
-3. **Caja** (`/caja/{token}`): se abre en el celular del puesto y se toca una
+3. **Caja** (`/caja/{token}`): cada celular que cobra tiene su propio enlace
+   (sección **Celulares** del dueño) y muestra discreto su nombre, «Caja 2».
+   Se abre en el celular y se toca una
    vez **Activar sonido** (los navegadores no permiten audio sin un toque).
    Desde ahí cada pago suena con una campanita y se dice en voz alta, uno por
    uno y una sola vez. También muestra el último pago en grande, el botón
@@ -210,15 +227,58 @@ Los enlaces de la Caja y del dueño son llaves dentro de la dirección. Por eso:
 - La Caja, el dueño, `/admin`, el QR, el cartel y la API dicen `noindex` (en
   el encabezado y en la página); `robots.txt` solo permite `/` y
   `/privacidad`. Las páginas privadas y la API no se guardan en caché.
+- Cada celular tiene su propio enlace de Caja; apagado o borrado, el
+  servidor lo rechaza (sin decir de qué puesto es) y corta su conexión al
+  momento. El enlace del dueño se puede renovar desde `/admin`.
+- El service worker solo se registra desde la Caja y la página del dueño y
+  nunca toca la API, el flujo en vivo, los manifiestos, los webhooks,
+  `/admin` ni las páginas públicas.
 - Tras 10 tokens de administrador equivocados en 10 minutos desde una misma
   dirección, `/api/admin` responde 429 durante 10 minutos. El token se compara
   en tiempo constante.
 
+## Celulares: una Caja por trabajador
+
+En la página del dueño, la sección **Celulares** (tercer botón abajo, junto a
+Ventas y Pilón) lista las Cajas del puesto: «Caja 1», «Caja 2»…, cada una con
+«Conectado ahora», «Última vez: hoy 3:40 p. m.» (o «ayer», o «9 de
+diciembre») o «Nunca se conectó», un interruptor grande **Prendido** /
+**Apagado**, **Ver código** y **Borrar**. Se actualiza cada 30 segundos.
+
+- **Agregar celular** crea una Caja nueva y muestra su código QR en grande:
+  «Escanéalo con el celular del trabajador.», con **Mandar por WhatsApp** («Abre
+  tu Caja de {puesto}: {enlace}»; este mensaje sí lleva el enlace, a
+  propósito) y **Listo**. Hasta 5 celulares por puesto; el servidor lo
+  respeta aunque se agreguen dos a la vez.
+- **Apagar** o **borrar** una Caja corta su conexión al instante: ese
+  celular se calla, deja de reconectarse y muestra «Este celular ya no tiene
+  acceso. Pídele al dueño que lo active.» con **Intentar de nuevo**. Las
+  demás Cajas siguen cobrando. Borrar pregunta antes y es definitivo: el
+  número no se vuelve a usar («Caja 3» después de borrar la 2) y su enlace
+  no vuelve a servir.
+- Todas las Cajas prendidas de un puesto reciben y dicen cada pago.
+
+## Instalar como app
+
+La Caja y la página del dueño tienen cada una su propio manifiesto, así que
+el celular instala esa página: la app abre directo en la Caja o en «Mi
+puesto». En Android (Chrome) aparece **Instalar en este celular** cuando el
+navegador lo permite; en iPhone y iPad, una tarjeta pequeña **Pon Marchante en
+tu pantalla de inicio** con **Ver cómo** (dos pasos dibujados: «Toca
+Compartir», «Toca «Agregar a inicio»») que se puede cerrar. En la Caja la
+invitación solo sale en la pantalla de **Activar sonido**, nunca mientras se
+cobra.
+
+Un service worker pequeño, escrito a mano, guarda solo la página y los
+archivos estáticos (nunca pagos ni datos del dueño): la app instalada abre sin
+internet y muestra «Sin conexión» en lugar de la página de error del
+navegador. Siempre que hay red, carga la versión nueva.
+
 ## Ventas: lo que ve el dueño
 
-La página del dueño (`/dueno/{token}`) abre en **Ventas**. Abajo hay dos
-botones grandes fijos, **Ventas** y **Pilón** (la regla del pilón de la
-etapa 2). La sección y el periodo quedan en la dirección de la página, así que
+La página del dueño (`/dueno/{token}`) abre en **Ventas**. Abajo hay tres
+botones grandes fijos, **Ventas**, **Pilón** (la regla del pilón de la
+etapa 2) y **Celulares** (etapa 6). La sección y el periodo quedan en la dirección de la página, así que
 al recargar se queda donde estaba.
 
 1. **Cuatro periodos a un toque:** **Hoy**, **Semana** (desde el lunes),
@@ -260,7 +320,8 @@ con 50,000 pagos de un puesto, el resumen del año responde en menos de 300 ms
 ## Tecnología
 
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2 (async), Alembic, PostgreSQL 16.
-- Frontend: React 18, TypeScript y Vite, instalable como PWA.
+- Frontend: React 18, TypeScript y Vite. La Caja y la página del dueño se
+  instalan como app, con un service worker propio (sin bibliotecas).
 - Una sola imagen Docker para Fly.io: FastAPI sirve la API y el frontend
   compilado. Corre en **una sola máquina**, porque la difusión a las Cajas
   vive en memoria (`fly.toml`, `DEPLOY.md`).
@@ -353,6 +414,23 @@ que una frase faltante hace que todo el anuncio se diga con la voz del
 celular, y que «Sin conexión» suena con la red caída. Las demás pruebas
 ocultan `/voz/manifest.json` y siguen revisando la voz del celular.
 
+En la etapa 6 cubren: el dueño agrega un celular y ve su QR, «Mandar por
+WhatsApp» con el texto exacto, el enlace nuevo abre su «Caja 2», un pago
+firmado se anuncia en las dos Cajas, el dueño apaga la segunda y esta muestra
+«Este celular ya no tiene acceso» sin volver a conectarse mientras la primera
+sigue cobrando, «Intentar de nuevo» al prenderla otra vez, borrar con
+confirmación, que el número no se reusa, un interruptor que no se pudo guardar
+y regresa, el límite de 5, renovar el enlace del dueño en `/admin`, la
+invitación para instalar (Android solo tras `beforeinstallprompt` y nunca ya
+instalada; iPhone con su guía, que se queda cerrada) y, con el service
+worker, la Caja y la página del dueño abiertas sin internet con «Sin
+conexión». Las demás pruebas bloquean el service worker. En el backend:
+la migración (el enlace de siempre es la Caja 1), el rechazo de Cajas
+apagadas o borradas en cada ruta, el corte inmediato de solo esa conexión,
+dos Cajas que reciben el mismo pago, el límite con altas simultáneas, que un
+dueño no ve ni cambia Cajas de otro puesto, la renovación con su límite de
+intentos y que «última vez» se escribe al conectar y no en cada petición.
+
 Las capturas de pantalla (360×740 y 1280×800, más la primera pantalla del
 celular sin desplazarse) y los PDF de impresión del QR y del cartel quedan en
 `frontend/e2e-artifacts/screens/` (no se suben a git).
@@ -367,19 +445,30 @@ en `DECISIONS.md`.
 
 ## Límites conocidos
 
-- **Necesita internet** en el celular de la Caja. Sin conexión no se anuncia
+- **Necesita internet** en el celular de la Caja, también instalada como app:
+  sin internet abre y dice «Sin conexión», pero no recibe pagos. Sin conexión no se anuncia
   nada; al volver se recuperan los pagos perdidos: los que el servidor recibió
   hace más de 120 segundos (o, si llegaron por la recuperación, los que se
   pagaron hace más de 120 segundos) se listan sin voz. Esa cuenta usa siempre
   el reloj del servidor de Marchante, nunca el de pey, para un pago que llegó
   por webhook.
+  Al reconectar, la Caja recupera solo los pagos que el servidor recibió en
+  las últimas 24 horas; los anteriores no los vuelve a mandar (el dueño los ve
+  en Ventas).
 - **La pantalla debe quedarse encendida y la página abierta.** La página pide
   al navegador que no apague la pantalla, pero eso no funciona en todos los
   celulares. Con el celular bloqueado o el navegador en segundo plano no se
   anuncia nada.
 - **El celular debe estar conectado a la corriente**: la pantalla encendida
   todo el día gasta la batería.
-- Hay que tocar **Activar sonido** cada vez que se abre o recarga la Caja.
+- Hay que tocar **Activar sonido** cada vez que se abre o recarga la Caja,
+  también en la app instalada (regla del navegador).
+- **Un enlace abierto en dos celulares es una sola «Caja»**: los dos suenan,
+  y apagarla los apaga a los dos. Para distinguirlos, cada celular necesita
+  su propio enlace (Celulares → Agregar celular).
+- «Conectado ahora» en Celulares significa que esa Caja tiene abierta su
+  conexión con el servidor; un celular que perdió la red sin avisar puede
+  seguir apareciendo así unos segundos.
 - La voz del Chalán cubre montos hasta 99,999.99 pesos y los bancos que
   Marchante conoce; lo demás se dice con la voz del navegador del celular, cuya calidad y acento
   cambian según el dispositivo. La página del dueño («Escuchar resumen»,

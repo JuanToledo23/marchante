@@ -1177,3 +1177,186 @@ calls ElevenLabs.
   synthesized bell for that announcement exactly as before and tries the
   file again on the next one: the Caja is never silent because of a sound
   file. "Repetir último" goes through the same path.
+
+## J. Stage 6 (workers' phones and install as app)
+
+SPEC 06 lets the owner give each worker their own Caja link, switch it off or
+delete it, renews the owner's link from `/admin`, and lets the Caja and the
+owner page be installed as an app on the phone.
+
+### J.1 Decisions (ADR-26 to ADR-30)
+
+- **ADR-26, one link per device, soft delete, numbers never reused.** A
+  stall's Caja links are rows of a new `devices` table (migration 0004,
+  additive): `stall_id`, `number`, `token`, `active`, `created_at`,
+  `last_seen_at`, `deleted_at`. The token is made exactly like
+  `stalls.caja_token` (`secrets.token_urlsafe(16)`, 128 bits). The migration
+  gives every existing stall its device 1 whose token **is** its current
+  `caja_token`, so every link already handed out, the demo's included, keeps
+  working unchanged. `stalls.caja_token` stays and new stalls still fill it
+  with device 1's token, created in the same transaction. Deleting sets
+  `deleted_at` and keeps the row: the next number is the highest ever used in
+  the stall plus one, and a deleted token can never work again. At most 5
+  devices not deleted per stall, enforced on the server by locking the
+  stall's row (`SELECT … FOR UPDATE`) while counting and numbering, so
+  concurrent adds cannot pass the limit or share a number.
+- **ADR-27, access through the devices table, with an immediate stream cut.**
+  Every Caja endpoint (page data, today's payments, the live stream and its
+  replay of missed payments, the web manifest) resolves the token through
+  `devices` only. Unknown token: 404 "Puesto no encontrado", as before. Known
+  but switched off or deleted: **403** "Este celular ya no tiene acceso."
+  (the manifest answers 404), which says nothing about the stall. Each live
+  subscription is registered under its device in the in-memory broadcaster;
+  switching a device off or deleting it ends that device's open streams at
+  once with an `event: revoked` message and touches no other device. A
+  stream re-checks its device right after subscribing, so one that was
+  switched off between the access check and the subscription is cut too.
+  `last_seen_at` is written when a stream connects and then at most once a
+  minute while it stays connected; "Conectado ahora" means a stream of that
+  device is open in this process right now (single machine, ADR-8).
+- **ADR-28, the owner's link can be renewed from `/admin`.** "Renovar enlace
+  del dueño", after "El enlace anterior dejará de servir. ¿Renovar?", makes a
+  new owner token the same way as the first; the old one is 404 at once.
+  Behind the same admin token check and failure rate limit as the rest of
+  `/api/admin`. Devices are not touched.
+- **ADR-29, a web manifest per private page, and an invitation to install.**
+  `/api/caja/{token}/manifest.webmanifest` and
+  `/api/owner/{token}/manifest.webmanifest` describe that very page
+  (`start_url` and `scope` are the private page, `display: standalone`,
+  `lang: es-MX`; "Marchante — Caja"/"Caja", "Marchante — Mi puesto"/"Mi
+  puesto"; the existing icons and colors). Only for a valid link (and an
+  active device), otherwise 404; under `/api/`, so no-store and noindex like
+  every private answer. The server rewrites the manifest link in the HTML it
+  returns for `/caja/{token}` and `/dueno/{token}` and adds
+  `apple-mobile-web-app-title`; public pages keep the site manifest. The
+  invitation appears only on those two pages (on the Caja, only on the
+  "Activar sonido" screen): Chrome's `beforeinstallprompt` shows "Instalar en
+  este celular"; an iPhone or iPad outside the app gets a small card with a
+  two-step drawn guide. Installing is never required.
+- **ADR-30, a minimal hand-written service worker that caches no data.**
+  `src/sw/sw.ts`, built to `/sw.js` by a small Vite plugin (no dependency),
+  served `no-cache`, registered only from the Caja (scope `/caja/`) and the
+  owner page (scope `/dueno/`), so it never controls `/admin` or a public
+  page. Navigations to `/caja/*` and `/dueno/*`: network first, the last
+  good shell of that URL only when the network fails (never while it
+  answers, whatever the status). `/assets/*` (the hashed build files,
+  precached when it installs): cache first. `/voz/*.mp3`: cache first, at
+  most 400 kept, never precached. `/voz/manifest.json`: network first. It
+  **never** handles an API request (payments, owner data, the devices list),
+  the live stream, the web manifests, webhooks, `/admin` or a public page,
+  so no payment or owner data is ever stored. Cache names carry a build id
+  (a hash of the hashed file names); a new worker takes over at once and
+  deletes the other builds' caches. With the shell loaded offline, the pages
+  show their existing "Sin conexión". Receiving payments still needs
+  internet.
+
+### J.2 Choices not specified by SPEC 06, and differences from it
+
+- **J1. Table and API names.** The table is `devices` (the repo names tables
+  in plural English). The owner's API is
+  `GET|POST /api/owner/{token}/devices` and
+  `PATCH|DELETE /api/owner/{token}/devices/{number}` (`{"active": bool}`,
+  strict); a device is addressed by its number, which is unique per stall and
+  never reused. The renewal is `POST /api/admin/stalls/{public_id}/owner-link`.
+  The page data now also returns `device_number`, for "Caja N".
+- **J2. The "no access" response is HTTP 403**, which the Caja tells apart
+  from 404. EventSource cannot read a status, so the stream sends
+  `event: revoked` before closing, and after any stream error the Caja asks
+  the page data once whether the reason is a 403. On no access it closes the
+  stream, cancels the reconnect timer, drops queued announcements, cancels
+  speech and suspends the audio context; "Intentar de nuevo" (and the page
+  becoming visible again) asks again. Back with access, an already activated
+  Caja reconnects and replays what it missed (the 120-second rule decides
+  what is spoken); one that was not activated shows "Activar sonido".
+- **J3. Deleting is final.** A deleted device cannot be switched on again
+  (404 for that number); its row stays only so its number and token are
+  never handed out again. A soft-deleted device also counts as "no access"
+  (403) when its old link is opened.
+- **J4. The demo.** The home page's demo is shown only while the demo
+  stall's `DEMO_CAJA_TOKEN` is an active device of that stall, so the public
+  page never links to a Caja that refuses it.
+- **J5. "Última vez".** Computed on the phone from the server's clock in the
+  list's answer, in Mexico City time, with the hour written "3:40 p. m." by
+  hand (browsers format the a. m./p. m. marker differently). A date in an
+  earlier year adds the year ("9 de diciembre de 2025"); the spec gives no
+  rule for that.
+- **J6. The device QR and WhatsApp.** The QR is drawn with `qrcode.react`,
+  already used for the stall's QR (no request). The link inside it and in
+  "Mandar por WhatsApp" is built from the page's own origin plus the
+  device's path, like the admin's links. "Mandar por WhatsApp" reuses the
+  sales report's sharing code: the phone's share menu (WhatsApp included)
+  when there is one, `wa.me` otherwise.
+- **J7. Admin.** `/admin` has no copy or share controls (it shows links), so
+  after a renewal the new link is shown once in the stall's card, and the
+  card's "Dueño (privado)" link points at it from then on. The admin's "Caja
+  (privado)" link stays the stall's original link (device 1's token); if the
+  owner deletes Caja 1 that link stops working, by design.
+- **J8. The install invitation's details.** The iPhone card closes with a
+  "×" button (named "Cerrar" for screen readers); "Entendido" closes the
+  guide and also dismisses the card. Dismissal is remembered per page kind
+  (`caja`, `dueno`) in `localStorage`, inside try/catch; tokens never go to
+  storage. Chrome's own install bar is held back (`preventDefault`) only on
+  the private pages. The install button is a secondary button, so each
+  screen keeps one primary action.
+- **J9. The manifest link is added by the server**, in the HTML it already
+  rewrites for `noindex`; no script is involved. The Vite dev server (`make
+  dev`) serves the site manifest on every page and no service worker; both
+  are production-build features, covered by the end-to-end tests.
+- **J10. No timeout before the offline shell.** The worker falls back to the
+  cached shell only when the network fails, never after a delay, to keep the
+  rule "never a cached shell while online". A connection that hangs instead
+  of failing shows the browser's loading state until it gives up.
+- **J11. Voice clips and H5.** H5 (stage 5: no service worker) no longer
+  holds: ADR-30 adds one. Clips enter its cache as the Caja plays them, from
+  the first load after it is installed; `/voz/` is still never precached.
+- **J12. Tests.** End-to-end tests block service workers by default
+  (`serviceWorkers: "block"` in `playwright.config.ts`), because they replace
+  network answers with `page.route`; only `e2e/offline.spec.ts` allows them,
+  and it goes offline with the browser's own offline switch, which fails
+  requests at once.
+
+- **J13. The replay window: 24 hours.** A Caja's replay of missed payments
+  (`?after=` or `Last-Event-ID` on the live stream) only sends payments the
+  server received in the last 24 hours (`REPLAY_WINDOW` in `app/stalls.py`,
+  measured on `received_at`; the replay still runs in id order). An older
+  `after` counts as the start of the window. Before stage 6 one Caja link
+  served the whole stall, so replaying its full history (`?after=0`) only
+  showed what the owner already had; now every worker gets a link, and a
+  worker's link should not download the stall's sales history. Twenty-four
+  hours covers any realistic outage of a working day, and payments recovered
+  from pey get `received_at` = the moment they were recovered, so they are
+  inside the window however late they were paid. Inside the window nothing is
+  lost and there is no count cap (the earlier rule of
+  `test_sse_replay_is_not_capped`, now
+  `test_sse_replay_covers_the_window_without_a_count_cap`). The Caja's
+  today's list (`/api/caja/{token}/payments`) already returns only today's
+  payments, at most 50, and is unchanged.
+- **J14. The cut interrupts a replay.** Switching a device off or deleting
+  it marks its open subscriptions as revoked in the broadcaster at once; a
+  stream that is still replaying checks that mark before each page and before
+  each payment, so it sends no further payment and ends with `event: revoked`.
+  Before, the mark only sat in the queue, which the stream reads after the
+  replay, so a long replay kept going after the cut.
+- **J15. The cached shell is an accepted trade-off.** The service worker
+  keeps the last good HTML of `/caja/{token}` and `/dueno/{token}` in Cache
+  Storage (which ignores `no-store`), and that HTML names its token in the
+  manifest link. It stays on the phone until the next deploy's worker clears
+  old caches, even after the device is deleted. It holds no payment or owner
+  data, and offline it only shows "Sin conexión"; without it, an installed app
+  opened without internet shows the browser's error page. Accepted.
+- **J16. Device numbers in the owner API are 1 to 2147483647** (the range of
+  the PostgreSQL `integer` column); anything else answers 422, never a
+  database error.
+- **J17. Renewing the owner link warns about the Celulares.** Renewing does
+  not change the Caja links, and whoever had the old owner link could have
+  copied them from the device list. After a renewal `/admin` says "Revisa
+  también Celulares y borra los que no reconozcas."
+
+### J.3 Could not verify
+
+- Real phones: Chrome's install prompt on Android, "Agregar a inicio" on an
+  iPhone and iPad (title and icon on the home screen), the installed app
+  opening on its own page, standalone mode hiding the invitation, and the
+  installed app opened without internet. Headless Chromium never offers to
+  install, so the Android button is tested with a synthetic
+  `beforeinstallprompt` event and the iPhone card with an iPhone user agent.
