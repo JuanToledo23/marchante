@@ -367,6 +367,38 @@ async def test_device_tokens_are_masked_in_access_logs():
     assert record.args == ("GET /api/caja/***/events",)
 
 
+# --- Owner link renewal (SPEC 06 section 3) -----------------------------------
+
+
+async def test_renewing_the_owner_link(client, stall_id):
+    response = await client.post("/api/admin/stalls/pubTEST1/owner-link", headers=ADMIN)
+    assert response.status_code == 200
+    new_path = response.json()["owner_path"]
+    new_token = new_path.removeprefix("/dueno/")
+    assert new_token != OWNER and len(new_token) >= 22
+    assert response.json()["owner_url"] == "https://marchante.test" + new_path
+
+    assert (await client.get(f"/api/owner/{OWNER}")).status_code == 404
+    assert (await client.get(f"/api/owner/{OWNER}/devices")).status_code == 404
+    assert (await client.get(f"/api/owner/{new_token}")).status_code == 200
+    # Devices are not affected.
+    assert (await client.get(f"/api/caja/{TOKEN}")).status_code == 200
+    assert [d["number"] for d in (await client.get(f"/api/owner/{new_token}/devices")).json()["devices"]] == [1]
+
+    assert (await client.post("/api/admin/stalls/nope/owner-link", headers=ADMIN)).status_code == 404
+
+
+async def test_renewing_needs_the_admin_token_and_is_rate_limited(client, stall_id):
+    bad = {"X-Admin-Token": "wrong", "Fly-Client-IP": "203.0.113.20"}
+    good = {"X-Admin-Token": "test-admin-token", "Fly-Client-IP": "203.0.113.20"}
+    for _ in range(security.ADMIN_MAX_FAILURES):
+        assert (await client.post("/api/admin/stalls/pubTEST1/owner-link", headers=bad)).status_code == 401
+    assert (await client.post("/api/admin/stalls/pubTEST1/owner-link", headers=good)).status_code == 429
+    assert (await client.post("/api/admin/stalls/pubTEST1/owner-link")).status_code == 401
+    # Nothing changed.
+    assert (await client.get(f"/api/owner/{OWNER}")).status_code == 200
+
+
 async def test_demo_needs_an_active_device(client, stall_id, monkeypatch):
     from app.config import get_settings
 

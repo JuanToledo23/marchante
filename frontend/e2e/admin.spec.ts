@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { ADMIN_TOKEN } from "./env";
-import { armPeyFailure, countRows, expectMobileAcceptance, shoot } from "./support";
+import { armPeyFailure, countRows, createStall, expectMobileAcceptance, shoot } from "./support";
 
 async function signIn(page: Page, token: string) {
   await page.goto("/admin");
@@ -73,4 +73,30 @@ test("when pey fails, the merchant sees why and nothing is saved", async ({ page
   await expect(page.getByLabel("Nombre del puesto")).toHaveValue("Carnicería El Toro");
   await expectMobileAcceptance(page);
   await shoot(page, "admin-pey-failure");
+});
+
+test("renewing the owner's link: confirmation, new link shown, old one stops working", async ({ page, request }) => {
+  const stall = await createStall(request, "Fonda Renovada", null);
+  await signIn(page, ADMIN_TOKEN);
+  const card = page.locator(".stall-list li").filter({ hasText: "Fonda Renovada" });
+  await card.getByRole("button", { name: "Renovar enlace del dueño" }).click();
+  await expect(card.getByText("El enlace anterior dejará de servir. ¿Renovar?")).toBeVisible();
+  await card.getByRole("button", { name: "Cancelar" }).click();
+  await expect(card.getByRole("link", { name: "Dueño (privado)" })).toHaveAttribute("href", stall.ownerPath);
+
+  await card.getByRole("button", { name: "Renovar enlace del dueño" }).click();
+  await card.getByRole("button", { name: "Renovar", exact: true }).click();
+  const renewed = card.locator(".renewed a");
+  await expect(renewed).toBeVisible();
+  await expect(card.getByText("Revisa también Celulares y borra los que no reconozcas.")).toBeVisible();
+  const newPath = (await renewed.getAttribute("href"))!;
+  expect(newPath).toMatch(/^\/dueno\/[\w-]{22}$/);
+  expect(newPath).not.toBe(stall.ownerPath);
+  await expect(card.getByRole("link", { name: "Dueño (privado)" })).toHaveAttribute("href", newPath);
+  await shoot(page, "admin-owner-link-renewed");
+
+  await page.goto(stall.ownerPath);
+  await expect(page.getByRole("heading", { name: "Puesto no encontrado" })).toBeVisible();
+  await page.goto(newPath);
+  await expect(page.getByRole("heading", { name: "Fonda Renovada" })).toBeVisible();
 });

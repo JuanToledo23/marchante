@@ -121,7 +121,17 @@ export default function AdminPage() {
         onStart={() => setNotice(null)}
       />
       <NoticeLine notice={notice} />
-      <StallList stalls={stalls ?? []} highlight={notice?.kind === "ok" ? stalls?.[0]?.public_id : undefined} />
+      <StallList
+        token={token}
+        stalls={stalls ?? []}
+        highlight={notice?.kind === "ok" ? stalls?.[0]?.public_id : undefined}
+        onRenewed={(stall) =>
+          setStalls((current) => (current ?? []).map((s) => (s.public_id === stall.public_id ? stall : s)))
+        }
+        onError={(err) => {
+          if (err instanceof ApiError && err.status === 401) signOut(err.message);
+        }}
+      />
       <button type="button" className="link-button" onClick={() => signOut()}>
         Cambiar token
       </button>
@@ -183,7 +193,14 @@ function NewStallForm(props: {
   );
 }
 
-function StallList({ stalls, highlight }: { stalls: AdminStall[]; highlight?: string }) {
+function StallList(props: {
+  token: string;
+  stalls: AdminStall[];
+  highlight?: string;
+  onRenewed: (stall: AdminStall) => void;
+  onError: (err: unknown) => void;
+}) {
+  const { stalls, highlight } = props;
   if (stalls.length === 0) return <p className="hint">Todavía no hay puestos.</p>;
   return (
     <section aria-labelledby="stalls-title">
@@ -207,9 +224,75 @@ function StallList({ stalls, highlight }: { stalls: AdminStall[]; highlight?: st
             <a href={`/cartel/${s.public_id}`} target="_blank" rel="noopener noreferrer">
               Cartel
             </a>
+            <RenewOwnerLink token={props.token} stall={s} onRenewed={props.onRenewed} onError={props.onError} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * "Renovar enlace del dueño" (SPEC 06 section 3): after a confirmation, a new
+ * owner link; the old one stops working at once. The new link is shown here
+ * once, and the card's "Dueño (privado)" link points at it from now on.
+ */
+function RenewOwnerLink(props: {
+  token: string;
+  stall: AdminStall;
+  onRenewed: (stall: AdminStall) => void;
+  onError: (err: unknown) => void;
+}) {
+  const [step, setStep] = useState<"idle" | "confirm" | "busy">("idle");
+  const [renewedPath, setRenewedPath] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function renew() {
+    setStep("busy");
+    setError(null);
+    try {
+      const stall = await api.renewOwnerLink(props.token, props.stall.public_id);
+      setRenewedPath(stall.owner_path);
+      props.onRenewed(stall);
+    } catch (err) {
+      setError(errorText(err));
+      props.onError(err);
+    } finally {
+      setStep("idle");
+    }
+  }
+
+  return (
+    <div className="renew">
+      {step === "confirm" ? (
+        <div className="renew-confirm" role="alertdialog" aria-labelledby={`renew-${props.stall.public_id}`}>
+          <p id={`renew-${props.stall.public_id}`}>El enlace anterior dejará de servir. ¿Renovar?</p>
+          <button type="button" className="secondary danger" onClick={() => void renew()}>
+            Renovar
+          </button>
+          <button type="button" className="link-button" onClick={() => setStep("idle")}>
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="link-button" disabled={step === "busy"} onClick={() => setStep("confirm")}>
+          Renovar enlace del dueño
+        </button>
+      )}
+      {/* Only while there is something to say: the page's own status line stays the one status. */}
+      {renewedPath && (
+        <div className="notice ok renewed" aria-live="polite">
+          <p>
+            Enlace nuevo del dueño:{" "}
+            <a href={renewedPath} target="_blank" rel="noopener noreferrer">
+              {window.location.origin + renewedPath}
+            </a>
+          </p>
+          {/* The Caja links did not change; whoever had the old owner link may have copied them. */}
+          <p className="renewed-note">Revisa también Celulares y borra los que no reconozcas.</p>
+        </div>
+      )}
+      {error && <p className="notice error">{error}</p>}
+    </div>
   );
 }

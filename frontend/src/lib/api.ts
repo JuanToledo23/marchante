@@ -121,6 +121,11 @@ export const api = {
     `/api/caja/${encodeURIComponent(token)}/events?after=${after}`,
   listStalls: (adminToken: string) =>
     request<AdminStall[]>("/api/admin/stalls", { headers: { "X-Admin-Token": adminToken } }),
+  renewOwnerLink: (adminToken: string, publicId: string) =>
+    request<AdminStall>(`/api/admin/stalls/${encodeURIComponent(publicId)}/owner-link`, {
+      method: "POST",
+      headers: { "X-Admin-Token": adminToken },
+    }),
   createStall: (adminToken: string, name: string, accountHolderName: string) =>
     request<AdminStall>("/api/admin/stalls", {
       method: "POST",

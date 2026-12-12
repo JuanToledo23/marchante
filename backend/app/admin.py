@@ -1,4 +1,4 @@
-"""Admin API: create and list stalls. Protected by the X-Admin-Token header."""
+"""Admin API: create and list stalls, renew an owner link. Protected by the X-Admin-Token header."""
 
 import logging
 import re
@@ -88,6 +88,11 @@ def stall_out(stall: Stall) -> dict[str, Any]:
     }
 
 
+def new_owner_token() -> str:
+    """128 random bits, URL-safe (ADR-13)."""
+    return secrets.token_urlsafe(16)
+
+
 class NewStall(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     account_holder_name: str | None = Field(default=None, max_length=120)
@@ -110,7 +115,7 @@ async def create_stall(
 
     public_id = secrets.token_urlsafe(6)  # 8 URL-safe characters
     caja_token = secrets.token_urlsafe(16)  # 128 random bits; device 1's token
-    owner_token = secrets.token_urlsafe(16)  # 128 random bits (ADR-13)
+    owner_token = new_owner_token()
     num_ref = num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
     await session.rollback()  # end the read transaction; nothing persisted yet
 
@@ -148,5 +153,22 @@ async def create_stall(
             status_code=500,
             detail="El QR se creó pero no se pudo guardar el puesto. Intenta de nuevo.",
         ) from exc
+    await session.refresh(stall)
+    return stall_out(stall)
+
+
+@router.post("/stalls/{public_id}/owner-link", dependencies=[Depends(require_admin)])
+async def renew_owner_link(
+    public_id: str, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    """A new owner token, made like the first; the old link stops working now.
+
+    The stall's devices (Caja links) are not touched.
+    """
+    stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
+    if stall is None:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    stall.owner_token = new_owner_token()
+    await session.commit()
     await session.refresh(stall)
     return stall_out(stall)

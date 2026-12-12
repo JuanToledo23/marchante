@@ -1798,3 +1798,30 @@ a.button-link {
 .no-access-text {
   font-size: 1.375rem;
 }
+
+/* --- Admin: renew the owner's link ----------------------------------------------- */
+
+.renew {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.renew-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+.renew .notice a {
+  overflow-wrap: anywhere;
+}
+
+.renew .notice p {
+  margin: 0;
+}
+
+.renew .notice .renewed-note {
+  margin-top: 0.5rem;
+}
