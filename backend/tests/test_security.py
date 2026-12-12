@@ -351,3 +351,15 @@ async def test_service_worker_is_revalidated_on_every_load(spa_client, tmp_path)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-cache"
     assert_security_headers(response)
+
+
+async def test_only_the_public_page_carries_the_share_image(spa_client):
+    """SPEC 07 section 5: the Open Graph image tags are on / and nowhere else."""
+    public = (await spa_client.get("/")).text
+    assert '<meta property="og:image" content="https://marchante.test/share.png" />' in public
+    assert '<meta property="og:image:width" content="1200" />' in public
+    assert '<meta property="og:image:height" content="630" />' in public
+    assert '<meta name="twitter:card" content="summary_large_image" />' in public
+    assert public.count("og:image\"") == 1
+    for path in ("/privacidad", "/admin", "/qr/pubX", "/cartel/pubX", "/caja/tok", "/dueno/tok"):
+        assert "og:image" not in (await spa_client.get(path)).text, path

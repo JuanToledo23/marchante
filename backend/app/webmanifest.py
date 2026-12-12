@@ -17,14 +17,15 @@ from urllib.parse import quote
 
 from fastapi.responses import JSONResponse
 
-# Same icons and colors as frontend/public/manifest.webmanifest (stage 7 replaces them).
+# Same icons and colors as frontend/public/manifest.webmanifest: the green M
+# square and the palette's crema and verde profundo (SPEC 07).
 ICONS = [
     {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
     {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
     {"src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
 ]
-BACKGROUND_COLOR = "#fbfaf7"
-THEME_COLOR = "#0f6b3a"
+BACKGROUND_COLOR = "#f8f1df"
+THEME_COLOR = "#326a51"
 
 # page prefix -> (manifest URL template, name, short_name)
 PAGES = {

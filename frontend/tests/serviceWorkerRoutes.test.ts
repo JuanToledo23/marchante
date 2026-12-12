@@ -17,6 +17,15 @@ describe("service worker routes (SPEC 06 section 5)", () => {
     expect(VOICE_CACHE_MAX).toBe(400);
   });
 
+  it("covers the self-hosted font and the wordmark with the hashed build files rule (SPEC 07)", () => {
+    expect(routeFor(get("/assets/atkinson-hyperlegible-next-latin-700-normal-Dpiyiu63.woff2", "cors"), ORIGIN)).toBe("asset");
+    expect(routeFor(get("/assets/wordmark-Dxkx9eKP.webp", "no-cors"), ORIGIN)).toBe("asset");
+    // The icons and the share image are plain public files: never cached by the worker.
+    for (const path of ["/icons/icon-192.png", "/icons/favicon-32.png", "/icons/apple-touch-icon.png", "/share.png"]) {
+      expect(routeFor(get(path, "no-cors"), ORIGIN), path).toBeNull();
+    }
+  });
+
   it("never touches the API, the live stream, webhooks, manifests, admin or public pages", () => {
     for (const path of [
       "/api/caja/abc",
