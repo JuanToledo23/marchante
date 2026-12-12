@@ -134,15 +134,18 @@ async def test_switched_off_and_deleted_tokens_are_refused_everywhere(client, li
             assert response.status_code == 403, path
             # Distinct from "unknown", and nothing about the stall.
             assert response.json() == {"detail": "Este celular ya no tiene acceso."}
+        assert (await client.get(f"/api/caja/{token}/manifest.webmanifest")).status_code == 404
         async with httpx.AsyncClient(base_url=live_server, timeout=5) as http:
             assert (await http.get(f"/api/caja/{token}/events")).status_code == 403
 
     # The active one works on all of them.
     assert (await client.get(f"/api/caja/{TOKEN}")).status_code == 200
     assert (await client.get(f"/api/caja/{TOKEN}/payments")).status_code == 200
+    assert (await client.get(f"/api/caja/{TOKEN}/manifest.webmanifest")).status_code == 200
     # Unknown tokens: exactly as before.
     unknown = await client.get("/api/caja/nope")
     assert (unknown.status_code, unknown.json()) == (404, {"detail": "Puesto no encontrado"})
+    assert (await client.get("/api/caja/nope/manifest.webmanifest")).status_code == 404
 
     # Switched back on, it works again. A deleted one cannot be switched on.
     assert (await client.patch(f"/api/owner/{OWNER}/devices/2", json={"active": True})).status_code == 200
@@ -397,6 +400,31 @@ async def test_renewing_needs_the_admin_token_and_is_rate_limited(client, stall_
     assert (await client.post("/api/admin/stalls/pubTEST1/owner-link")).status_code == 401
     # Nothing changed.
     assert (await client.get(f"/api/owner/{OWNER}")).status_code == 200
+
+
+# --- Web manifests (SPEC 06 section 4.1) ------------------------------------------
+
+
+async def test_caja_and_owner_manifests(client, stall_id):
+    caja = await client.get(f"/api/caja/{TOKEN}/manifest.webmanifest")
+    assert caja.status_code == 200
+    assert caja.headers["content-type"].startswith("application/manifest+json")
+    assert caja.headers["cache-control"] == "no-store"
+    assert caja.headers["x-robots-tag"] == "noindex, nofollow"
+    body = caja.json()
+    assert body["name"] == "Marchante — Caja" and body["short_name"] == "Caja"
+    assert body["start_url"] == body["scope"] == f"/caja/{TOKEN}"
+    assert body["display"] == "standalone" and body["lang"] == "es-MX"
+    assert [i["src"] for i in body["icons"]][0] == "/icons/icon-192.png"
+
+    owner = (await client.get(f"/api/owner/{OWNER}/manifest.webmanifest")).json()
+    assert owner["name"] == "Marchante — Mi puesto" and owner["short_name"] == "Mi puesto"
+    assert owner["start_url"] == owner["scope"] == f"/dueno/{OWNER}"
+    assert (await client.get("/api/owner/nope/manifest.webmanifest")).status_code == 404
+
+    # A switched-off device has no manifest.
+    await client.patch(f"/api/owner/{OWNER}/devices/1", json={"active": False})
+    assert (await client.get(f"/api/caja/{TOKEN}/manifest.webmanifest")).status_code == 404
 
 
 async def test_demo_needs_an_active_device(client, stall_id, monkeypatch):

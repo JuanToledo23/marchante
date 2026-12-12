@@ -308,3 +308,29 @@ async def test_voice_bank_cache_headers(spa_client, tmp_path):
     assert (await spa_client.get("/voz/manifest.json")).status_code == 404
     # Other static files keep their default caching.
     assert "immutable" not in (await spa_client.get("/robots.txt")).headers.get("cache-control", "")
+
+
+async def test_private_pages_point_at_their_own_manifest(spa_client, tmp_path):
+    """SPEC 06 section 4.1: the server's HTML for /caja/{token} and /dueno/{token}
+    links that page's manifest and titles it for the iPhone home screen."""
+    (tmp_path / "index.html").write_text(
+        '<!doctype html><html lang="es-MX"><head><link rel="manifest" href="/manifest.webmanifest" />'
+        "<title>Marchante</title></head><body></body></html>"
+    )
+    # The fixture read index.html at startup; rebuild the app on the new file.
+    wrapped = SecurityHeaders(create_app())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped), base_url="http://testserver") as c:
+        caja = (await c.get("/caja/abc-123_XYZ")).text
+        owner = (await c.get("/dueno/own-456")).text
+        public = (await c.get("/")).text
+        odd = (await c.get('/caja/a"b<c')).text
+    assert '<link rel="manifest" href="/api/caja/abc-123_XYZ/manifest.webmanifest" />' in caja
+    assert '<meta name="apple-mobile-web-app-title" content="Caja" />' in caja
+    assert "/manifest.webmanifest\"" not in caja.replace("abc-123_XYZ/manifest.webmanifest", "")
+    assert '<link rel="manifest" href="/api/owner/own-456/manifest.webmanifest" />' in owner
+    assert '<meta name="apple-mobile-web-app-title" content="Mi puesto" />' in owner
+    # Public pages are not changed.
+    assert '<link rel="manifest" href="/manifest.webmanifest" />' in public
+    assert "apple-mobile-web-app-title" not in public
+    # Whatever is in the address, it cannot break out of the attribute.
+    assert 'href="/api/caja/a%22b%3Cc/manifest.webmanifest"' in odd

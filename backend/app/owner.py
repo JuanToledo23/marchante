@@ -1,7 +1,10 @@
 """Owner API: the stall's pilón rule, behind the private owner link (ADR-13).
 
-GET /api/owner/{owner_token}          stall name and pilón settings
-PUT /api/owner/{owner_token}/pilon    replace the pilón settings (validated here)
+GET /api/owner/{owner_token}                        stall name and pilón settings
+PUT /api/owner/{owner_token}/pilon                  replace the pilón settings (validated here)
+GET /api/owner/{owner_token}/manifest.webmanifest   install the owner page as an app
+
+The owner's devices ("Celulares") are in `app.devices`.
 
 The owner's sales summary, behind the same link, is in `app.summary`.
 
@@ -11,7 +14,7 @@ and each payer's `count_since_reward` is left as it is (SPEC 02 section 5.6).
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import session_dep
 from app.models import PILON_EVERY_MAX, PILON_EVERY_MIN, Stall
 from app.stalls import NOT_FOUND
+from app.webmanifest import manifest_response
 
 router = APIRouter(prefix="/api/owner")
 
@@ -69,6 +73,16 @@ async def owner_stall(
 ) -> dict[str, Any]:
     stall = await stall_by_owner_token(session, owner_token)
     return {"name": stall.name, "pilon": settings_out(stall)}
+
+
+@router.get("/{owner_token}/manifest.webmanifest")
+async def owner_manifest(owner_token: str, session: Annotated[AsyncSession, Depends(session_dep)]) -> Response:
+    """Install the owner page as an app; only for a valid owner link (else 404)."""
+    try:
+        await stall_by_owner_token(session, owner_token)
+    except HTTPException as exc:
+        raise HTTPException(status_code=404, detail="Not found") from exc
+    return manifest_response("dueno", owner_token)
 
 
 @router.put("/{owner_token}/pilon")

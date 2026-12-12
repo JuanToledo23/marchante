@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.reconcile import Reconciler
 from app.security import SecurityHeaders, is_noindex
+from app.webmanifest import private_page_html
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -111,6 +112,8 @@ def create_app() -> FastAPI:
                 # Caja then speaks with the phone's voice (SPEC 05 section 6.3).
                 raise HTTPException(status_code=404, detail="Not found")
             html = noindex_html if is_noindex("/" + path) else index_html
+            # /caja/{token} and /dueno/{token} point at their own web manifest.
+            html = private_page_html(html, path)
             return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
     return app

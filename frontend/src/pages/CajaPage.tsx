@@ -25,6 +25,7 @@ import {
 import type { PaymentEvent } from "../lib/types";
 import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/voiceBank";
 import { GiftIcon } from "../components/Icons";
+import InstallInvite from "../components/InstallInvite";
 import NotFound from "./NotFound";
 
 const LIST_MAX = 50;
@@ -305,6 +306,8 @@ export default function CajaPage() {
               Activar sonido
             </button>
             <p className="hint">Toca una vez para que el celular diga cada pago en voz alta.</p>
+            {/* Only here, never while selling (SPEC 06 section 4.2). */}
+            {stall.state === "ready" && <InstallInvite page="caja" />}
             {stall.state === "ready" && <DeviceLabel number={stall.device} />}
           </>
         )}

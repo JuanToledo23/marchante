@@ -106,3 +106,34 @@ export function SpeakDrawing({ className }: { className?: string }) {
     </Drawing>
   );
 }
+
+/**
+ * iPhone guide, step 1 (SPEC 06 section 4.2): Safari's bottom bar with the
+ * share button (a box with an arrow going up) circled.
+ */
+export function ShareStepDrawing() {
+  return (
+    <Drawing className="install-drawing">
+      <rect x="6" y="70" width="108" height="40" rx="8" {...STROKE} />
+      <path d="M24 90h10M86 90h10" {...STROKE} />
+      <circle cx="60" cy="90" r="17" {...STROKE} strokeWidth={3} strokeDasharray="5 5" />
+      <path d="M53 87v11h14V87" {...STROKE} strokeWidth={3} />
+      <path d="M60 80v12M55 85l5-5 5 5" {...STROKE} strokeWidth={3} />
+      <path d="M60 16v34M48 38l12 12 12-12" {...STROKE} />
+    </Drawing>
+  );
+}
+
+/** iPhone guide, step 2: the menu line "Agregar a inicio" with its plus-in-a-square icon. */
+export function AddToHomeStepDrawing() {
+  return (
+    <Drawing className="install-drawing">
+      <rect x="6" y="18" width="108" height="84" rx="10" {...STROKE} />
+      <path d="M6 46h108M6 74h108" {...STROKE} strokeWidth={2} />
+      <path d="M18 60h52" {...STROKE} />
+      <rect x="84" y="50" width="20" height="20" rx="4" {...STROKE} strokeWidth={3} />
+      <path d="M94 54v12M88 60h12" {...STROKE} strokeWidth={3} />
+      <path d="M18 32h36M18 88h44" {...STROKE} strokeWidth={2} />
+    </Drawing>
+  );
+}

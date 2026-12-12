@@ -15,7 +15,7 @@ from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from app.config import get_settings
 from app.db import get_sessionmaker, session_dep
 from app.models import Device, Payment, Stall
 from app.serializers import iso, payment_event
+from app.webmanifest import manifest_response
 
 router = APIRouter(prefix="/api")
 
@@ -115,6 +116,16 @@ async def caja_stall(
     device, stall = await device_by_token(session, caja_token)
     # "Caja N", shown small on the Caja so the owner can tell phones apart.
     return {"name": stall.name, "device_number": device.number}
+
+
+@router.get("/caja/{caja_token}/manifest.webmanifest")
+async def caja_manifest(caja_token: str, session: Annotated[AsyncSession, Depends(session_dep)]) -> Response:
+    """Install the Caja as an app; only for an active device's link (else 404)."""
+    try:
+        await device_by_token(session, caja_token)
+    except HTTPException as exc:
+        raise HTTPException(status_code=404, detail="Not found") from exc
+    return manifest_response("caja", caja_token)
 
 
 @router.get("/caja/{caja_token}/payments")
