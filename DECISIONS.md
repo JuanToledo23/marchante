@@ -1754,3 +1754,54 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   and the last check is over 60 seconds old (5 s timeout; a failure just
   shows the last known status). A forged or replayed payload can therefore
   at most cause one extra status check.
+- **ADR-47, stage 10 hardening; four accepted risks.** Changes from the
+  stage 10 security review:
+  - *Daily SMS cap.* `SMS_DAILY_CAP` (default 200) bounds codes sent in any
+    24 hours, all numbers together, on top of the per-phone and per-address
+    limits of ADR-42. It is checked in `request_code` under its own advisory
+    lock, taken before the address and phone locks (same order everywhere,
+    so no deadlock), by counting `login_code_requests` of the last 24 hours.
+    A row is written only for a request that passed every limit, right
+    before the provider is called, so the rows are the sends (a send the
+    provider then failed counts too, as for the other limits). At the cap
+    the provider is not called: 503 with the usual "No pudimos mandar el
+    mensaje…" and one warning log line without the number. The global lock
+    serializes every code request for a few milliseconds; fine at this size.
+  - *IPv6 by /64.* `owner_auth.stored_ip` reduces an IPv6 address to its /64
+    network before it is a rate-limit key or stored (one subscriber usually
+    holds a whole /64, so per-address limits were trivial to dodge). An
+    IPv4-mapped IPv6 address is treated as its IPv4 address. IPv4 is
+    unchanged. The admin token limiter keeps its raw-address key.
+  - *The holder name is public.* It is printed on the cartel and the payment
+    page ("El pago aparecerá a nombre de…"), so the form says so under
+    "Nombre del titular" and the privacy page says so in "Si tienes un
+    puesto". The consent text and `CONSENT_VERSION` are unchanged: they are
+    about registering the account, not about this display.
+  - *Capped bank checks.* Each recovery pass asks pey for at most 20 stalls
+    in review, oldest check first, and only those not checked for 10
+    minutes; the webhook and the owner page stay the fast paths. A failed
+    check (pey error or rate limit) from the owner page or the loop records
+    its time in `bank_checked_at`, so the owner page's 60-second throttle
+    holds after failures and a stall that keeps failing goes to the back of
+    the loop's queue.
+  - *Webhook and pey text.* The bank event is recognized under the same
+    event-name keys as payments (`type`, `event_type`, `eventType`), with
+    `bankAccountId` at the top level or one level down. Every event other
+    than the QR payment is stored as its type only (plus the account id for
+    the bank event), never its body. pey's `errorMessage` goes through
+    `privacy.redact` before it is cut to 500 characters and stored.
+
+  Accepted risks, left open:
+  - Stall and holder names are free text: someone can type an offensive or
+    misleading name, and both appear publicly. No automatic filter and no
+    admin rename yet; it would be fixed by hand in the database.
+  - If pey's answer to `POST /bank-account` or `POST /codi/qr` is lost
+    (timeout after pey acted), a retry can leave a duplicate account or QR at
+    pey that no stall points to. Harmless to money (nothing charges into an
+    unknown QR); cleaned up by hand if it ever matters.
+  - The 3 submissions per stall per day live in process memory (ADR-8); a
+    restart forgets them. pey keeps its own limits.
+  - The global SMS cap can be used up by an attacker spread over many
+    addresses, blocking real logins until the window moves. That is the
+    trade: a bounded bill over availability; raise `SMS_DAILY_CAP` if real
+    traffic nears it.

@@ -155,7 +155,13 @@ fly secrets set -a marchante --stage SUPPORT_WHATSAPP_E164='52XXXXXXXXXX'
 
 Without it the button is hidden. It is shown publicly (`GET /api/public/config`).
 Migration 0006 runs as the release command; every existing stall becomes
-"legacy" and keeps charging as before.
+"legacy" and keeps charging as before. Downgrading migration 0006 deletes the
+self-registered stalls that are still in review (they have no QR yet).
+
+`SMS_DAILY_CAP` (default 200) is the most login codes sent in any 24 hours, all
+numbers together (ADR-47). At the cap `/entrar` answers "No pudimos mandar el
+mensaje…" (503) and the log shows "daily SMS cap … reached". It is not a
+secret; to change it, set it in `fly.toml` `[env]` (or with `fly secrets set`).
 
 Until then every webhook is rejected with 401, which is the safe default.
 
