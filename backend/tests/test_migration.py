@@ -102,6 +102,12 @@ async def test_upgrade_on_stage_1_rows_then_downgrade():
                 )
             ).scalar_one()
 
+        # SPEC 10 (0006): every existing stall is "legacy"; no CLABE column exists.
+        async with get_engine().connect() as conn:
+            statuses = (await conn.execute(text("SELECT bank_status FROM stalls ORDER BY id"))).scalars().all()
+        assert statuses == ["legacy", "legacy"]
+        assert not any("clabe" in c and c != "clabe_last4" for c in await columns("stalls"))
+
         # Every existing stall got its own 128-bit owner token and the default rule.
         tokens = [s.owner_token for s in stalls]
         assert len(set(tokens)) == 2 and all(len(t) >= 22 for t in tokens)
@@ -116,6 +122,19 @@ async def test_upgrade_on_stage_1_rows_then_downgrade():
             (1, "fpB", 1, 0, 0, paid + timedelta(minutes=5), paid + timedelta(minutes=5)),
             (2, "fpA", 1, 0, 0, paid + timedelta(minutes=3), paid + timedelta(minutes=3)),
         ]
+
+        # 0006 downgrades: a stall without a QR (self-registered) is removed, the rest stay.
+        async with get_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO stalls (id, public_id, caja_token, owner_token, name, bank_status) "
+                    "VALUES (3, 'selfReg1', 'caja-3', 'owner-3', 'Nuevo', 'none')"
+                )
+            )
+        await migrate("downgrade", "0005")
+        assert "bank_status" not in await columns("stalls")
+        async with get_engine().connect() as conn:
+            assert (await conn.execute(text("SELECT count(*) FROM stalls"))).scalar_one() == 2
 
         # Downgrade restores the stage 1 schema and keeps the stage 1 rows.
         await migrate("downgrade", "0001")

@@ -38,6 +38,22 @@ PILON_EVERY_DEFAULT = 5
 BOOKED_AT_SQL = "CASE WHEN source = 'reconciliation' THEN coalesce(paid_at, received_at) ELSE received_at END"
 
 
+# A stall's bank account status (SPEC 10). "legacy": created before stage 10 or
+# by the admin; charges through the API key's default account, never touched.
+BANK_NONE = "none"
+BANK_PENDING = "pending"
+BANK_PROCESSING = "processing"
+BANK_ACTIVE = "active"
+BANK_ERROR = "error"
+BANK_LEGACY = "legacy"
+BANK_IN_REVIEW = (BANK_PENDING, BANK_PROCESSING)
+
+
+def can_charge(stall: "Stall") -> bool:
+    """Only an active or legacy stall with a QR has a cartel, a QR page and a Caja."""
+    return (stall.bank_status or BANK_LEGACY) in (BANK_ACTIVE, BANK_LEGACY) and bool(stall.qr_string)
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -50,8 +66,12 @@ class Stall(Base):
     caja_token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     account_holder_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    pey_qr_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
-    qr_string: Mapped[str] = mapped_column(Text, nullable=False)
+    # Null only for a self-registered stall whose bank account is not ACTIVE yet
+    # (SPEC 10): it cannot charge until then.
+    pey_qr_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    qr_string: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The merchant's own account registered with pey (SPEC 10). Null for "legacy"
+    # stalls, which charge through the API key's default account.
     pey_bank_account_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -67,9 +87,29 @@ class Stall(Base):
     # The owner who logs in with a cell phone (SPEC 09). Null: the owner link
     # (/dueno/{owner_token}) still opens the panel, as before.
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
+    # Bank account (SPEC 10, migration 0006). `account_holder_name` holds the
+    # holder; never a full CLABE, only its last 4 digits.
+    bank_status: Mapped[str | None] = mapped_column(String(16), server_default=BANK_LEGACY, nullable=True)
+    clabe_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    bank_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # pey's errorMessage, for the admin only.
+    bank_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bank_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bank_activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bank_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bank_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bank_consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # "Para empezar" checklist (SPEC 10 section 5).
+    cartel_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pilon_saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("owner_token", name="uq_stalls_owner_token"),
+        CheckConstraint(
+            "bank_status IS NULL OR bank_status IN ('none', 'pending', 'processing', 'active', 'error', 'legacy')",
+            name="ck_stalls_bank_status",
+        ),
+        CheckConstraint("clabe_last4 IS NULL OR clabe_last4 ~ '^[0-9]{4}$'", name="ck_stalls_clabe_last4"),
         CheckConstraint(
             f"pilon_every BETWEEN {PILON_EVERY_MIN} AND {PILON_EVERY_MAX}", name="ck_stalls_pilon_every"
         ),
@@ -236,6 +276,7 @@ class PayerStallStats(Base):
 Index("ix_login_code_requests_phone_created", LoginCodeRequest.phone_e164, LoginCodeRequest.created_at)
 Index("ix_login_code_requests_ip_created", LoginCodeRequest.ip, LoginCodeRequest.created_at)
 Index("ix_stalls_owner_id", Stall.owner_id)
+Index("ix_stalls_bank_pending", Stall.id, postgresql_where=Stall.bank_status.in_(BANK_IN_REVIEW))
 Index("ix_payments_stall_received", Payment.stall_id, Payment.received_at.desc())
 Index("ix_payments_stall_fingerprint", Payment.stall_id, Payment.payer_fingerprint)
 Index(
