@@ -216,8 +216,8 @@ export function PhoneStep(props: {
           Mandarme el código
         </button>
         <p className="hint first-time">{FIRST_TIME_LINE}</p>
+        <HelpButton step={HELP_STEPS.entrar} />
       </form>
-      <HelpButton step={HELP_STEPS.entrar} />
     </main>
   );
 }
@@ -256,17 +256,18 @@ export function CodeStep(props: {
         <button className="primary" type="submit" disabled={props.busy || props.code.length !== CODE_LENGTH}>
           Entrar
         </button>
+        {/* Everything about the code in the same card (SPEC 11). */}
+        <div className="entrar-links">
+          <button type="button" className="link-button" disabled={props.busy || props.wait > 0} onClick={props.onResend}>
+            No me llegó. Mandar otro
+          </button>
+          {props.wait > 0 && <p className="hint">{resendCountdown(props.wait)}</p>}
+          <button type="button" className="link-button" onClick={props.onChangeNumber}>
+            Cambiar número
+          </button>
+        </div>
+        <HelpButton step={HELP_STEPS.entrar} />
       </form>
-      <div className="entrar-links">
-        <button type="button" className="link-button" disabled={props.busy || props.wait > 0} onClick={props.onResend}>
-          No me llegó. Mandar otro
-        </button>
-        {props.wait > 0 && <p className="hint">{resendCountdown(props.wait)}</p>}
-        <button type="button" className="link-button" onClick={props.onChangeNumber}>
-          Cambiar número
-        </button>
-      </div>
-      <HelpButton step={HELP_STEPS.entrar} />
     </main>
   );
 }

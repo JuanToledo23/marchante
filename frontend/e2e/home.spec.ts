@@ -44,7 +44,9 @@ test("home without a demo stall shows no demo section and nothing broken", async
   await expect(page.getByRole("heading", { name: "Pruébalo" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Abrir la Caja de demostración" })).toHaveCount(0);
   await expect(page).toHaveTitle("Marchante · Tu puesto dice en voz alta los pagos con su código");
-  await expectMobileAcceptance(page, { primaryActions: 0 });
+  // One primary per card (SPEC 11): the hero's "Quiero Marchante en mi puesto" (stage 10).
+  await expect(page.locator(".home-signup .primary")).toHaveCount(1);
+  await expectMobileAcceptance(page, { primaryActions: 1 });
   await shoot(page, "home-no-demo");
 });
 
@@ -74,7 +76,10 @@ test("home with the demo stall leads to a working demo Caja and QR", async ({ pa
   );
   // The demo owner link never appears on the public page.
   expect(await page.content()).not.toContain("/dueno/");
-  await expectMobileAcceptance(page, { primaryActions: 1 });
+  // One primary per card (SPEC 11): the hero's signup link and the demo card's Caja link.
+  await expect(page.locator(".home-signup .primary")).toHaveCount(1);
+  await expect(demo.locator(".primary")).toHaveCount(1);
+  await expectMobileAcceptance(page, { primaryActions: 2 });
   await shoot(page, "home-demo");
 
   await page.getByRole("link", { name: "Ver el código para pagar" }).click();

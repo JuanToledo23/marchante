@@ -8,7 +8,9 @@ test("home says what Marchante is, in Spanish", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Marchante" })).toBeVisible();
   await expect(page.getByText("Cada pago con el código de tu puesto, tu celular te lo dice en voz alta.")).toBeVisible();
   await expect(page).toHaveTitle("Marchante · Tu puesto dice en voz alta los pagos con su código");
-  await expectMobileAcceptance(page, { primaryActions: 0 });
+  // One primary per card (SPEC 11): the hero's "Quiero Marchante en mi puesto" (stage 10).
+  await expect(page.locator(".home-signup .primary")).toHaveCount(1);
+  await expectMobileAcceptance(page, { primaryActions: 1 });
   await shoot(page, "home");
 });
 

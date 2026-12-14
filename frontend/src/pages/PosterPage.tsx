@@ -72,7 +72,7 @@ export default function PosterPage() {
 
   return (
     <main className="poster-screen">
-      <div className="poster-toolbar screen-only">
+      <div className="card poster-toolbar screen-only">
         <p>Vista previa del cartel. Se imprime en una hoja tamaño carta, a color o en blanco y negro.</p>
         <button type="button" className="primary" onClick={() => window.print()}>
           Imprimir
