@@ -1162,14 +1162,14 @@ calls ElevenLabs.
   ElevenLabs Sound Effects. `scripts/build_notification_sounds.py` (ffmpeg,
   no network) turns the git-ignored sources in `audio_raw/sonidos/` into
   `frontend/src/sounds/pago.mp3` and `pilon.mp3`: silence trimmed with about
-  10 ms kept, 5 ms fades, cut at 1.2 s (payment) or 2.0 s (pilón) with a
+  10 ms kept, 5 ms fades, cut at 0.8 s (payment) or 2.0 s (pilón) with a
   150 ms fade out when longer, then leveled with the voice clips' own rule
   and values (RMS target -18 dBFS, peak ceiling -1 dBFS) so sound and voice
   feel like one product; mono MP3, 44.1 kHz, 96 kbps. The payment sound was
-  cut (1.56 s after trimming, 1.20 s final); the pilón sound was not (1.83
-  s). Both reach the peak ceiling before the RMS target (about -22 and -21
-  dBFS RMS): a percussive sound cannot be as dense as speech without
-  clipping. Vite bundles them like the app's scripts, with a content hash in
+  cut (1.56 s after trimming, 0.80 s final; it was cut at 1.2 s until the
+  shorter limit of L3); the pilón sound was not (1.83 s). Both reach the
+  peak ceiling before the RMS target (about -20.4 and -20.9 dBFS RMS): a
+  percussive sound cannot be as dense as speech without clipping. Vite bundles them like the app's scripts, with a content hash in
   the file name (`/assets/pago-<hash>.mp3`), so a phone never keeps a stale
   sound. "Activar sonido" fetches and decodes both through the AudioContext
   it unlocked, so they play at once and offline; the voice starts 150 ms
@@ -1538,6 +1538,10 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   both encodings; browsers key their caches on `Vary`, so this is harmless
   here.
 - **L2, a plain zero.** See ADR-33: the font is now Source Sans 3.
+- **L3, a shorter payment sound.** `scripts/build_notification_sounds.py`
+  cuts the payment sound at 0.8 s (was 1.2 s), still with a 150 ms fade
+  out: 0.80 s, RMS -20.4 dBFS, peak -1.3 dBFS. The pilón sound is unchanged
+  (rebuilt byte-identical).
 
 ### L.1 Could not verify
 
@@ -1545,3 +1549,4 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   uvicorn locally and in the end-to-end suite only).
 - Source Sans 3 on paper and on low-end Android screens; the printed poster
   was checked as a PDF only (one Letter page, QR decodes).
+- The shorter payment sound on a real phone speaker.

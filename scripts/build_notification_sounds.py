@@ -52,7 +52,7 @@ class Sound:
     max_seconds: float
 
 
-SOUNDS = (Sound("pago", 1.2), Sound("pilon", 2.0))
+SOUNDS = (Sound("pago", 0.8), Sound("pilon", 2.0))
 
 
 @dataclass(frozen=True)
