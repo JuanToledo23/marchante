@@ -1653,3 +1653,43 @@ things are taken: the "Marchante" wordmark and the green square with the M.
 - `autocomplete="one-time-code"` filling the code from the SMS on real
   Android and iPhone keyboards.
 - The login and the session page installed as an app on a real phone.
+
+### N.2 Hardening after the security review
+
+- **ADR-41, stage 9 hardening; the lost phone; two accepted risks.** Changes
+  after the stage 9 security review, with no new migration:
+  - The fake verifier can never answer in production. It is used only when no
+    `TWILIO_*` value is set, `LOGIN_FAKE_CODE` is exactly 6 ASCII digits,
+    `FLY_APP_NAME` is not set (Fly sets it on every machine) and
+    `APP_BASE_URL` does not start with `https://`. Otherwise there is no
+    verifier (login answers 503) and one error line names the reason, never
+    the code (`app.verifier.fake_refusal`). This tightens ADR-40.
+  - "Quitar celular" also revokes every live session of that stall's owner
+    (on all their phones and stalls) and gives the stall a new owner token, so
+    a link handed out before the phone was linked never works again. The
+    admin shows the new link.
+  - New admin action `POST /api/admin/stalls/{id}/owner-sessions/revoke`
+    ("Cerrar sesión en todos sus celulares" in `/admin`): revokes every live
+    session of that stall's owner and leaves the phone linked; 409 when the
+    stall has no owner.
+  - "Mandarme el código" runs its limit reads and its insert in one
+    transaction that first takes two `pg_advisory_xact_lock`s, always address
+    then phone (keys: the first 8 bytes of a SHA-256), so parallel requests
+    cannot all read "under the limit". The verifier is called only after that
+    transaction commits.
+  - Each request first deletes `login_code_requests` rows older than 24 hours
+    (the longest window); the privacy notice says so. A client address that
+    is not a valid IPv4/IPv6 address is stored and limited as `unknown`, and
+    never more than 64 characters are stored.
+
+  **Lost phone.** The owner tells whoever installed Marchante; the admin
+  presses "Cerrar sesión en todos sus celulares" on that stall. Every phone
+  logged in as that owner is out at once; the owner logs in again with the
+  same number on the new phone (same SIM) or the admin changes the number.
+
+  **Accepted risks.** (1) Anyone who knows an owner's number can use up that
+  number's codes for the day (6 per 24 hours), keeping the owner out until
+  the window passes; no SMS cost beyond those 6, and the admin can still
+  help. (2) The client address comes from Fly's `Fly-Client-IP` header (ADR-8
+  and `app.admin.client_ip`); the per-address limit is only as good as that
+  proxy header, and off Fly it can be forged.

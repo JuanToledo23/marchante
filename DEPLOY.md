@@ -134,10 +134,15 @@ fly secrets set -a marchante --stage \
 
 Without them the app runs normally and `/entrar` answers "No pudimos mandar el
 mensaje…" (503); owner links of stalls without a phone keep working.
-**Never set `LOGIN_FAKE_CODE` on Fly.** It is for local use only: with the
+**Never set `LOGIN_FAKE_CODE` on Fly** (on Fly, or with an https
+`APP_BASE_URL`, the app refuses it anyway). It is for local use only: with the
 Twilio values empty it accepts that fixed code and sends no SMS. The session
 cookie is checked against `APP_BASE_URL` (Origin header), so it must be the
 exact public URL.
+
+**Lost phone:** in `/admin`, on that stall, press "Cerrar sesión en todos sus
+celulares"; the owner then logs in again at `/entrar` (ADR-41).
+
 Until then every webhook is rejected with 401, which is the safe default.
 
 Check what is set (this shows names only, not values):
