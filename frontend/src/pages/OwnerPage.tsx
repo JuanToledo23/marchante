@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
 import HelpButton from "../components/HelpButton";
 import InstallInvite from "../components/InstallInvite";
+import { StallShortcuts, cajaOnePath } from "../components/StallShortcuts";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, ownerApiBase, type OwnerStall } from "../lib/api";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
@@ -139,6 +140,7 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
       name={stall.name}
       initial={stall.pilon}
       checklist={stall.checklist}
+      canCharge={stall.can_charge}
       onLogout={onLogout}
     />
   );
@@ -254,9 +256,10 @@ function OwnerScreen(props: {
   name: string;
   initial: PilonSettings;
   checklist: Checklist | null;
+  canCharge: boolean;
   onLogout?: () => void;
 }) {
-  const { apiBase, publicId, name, initial, onLogout } = props;
+  const { apiBase, publicId, name, initial, canCharge, onLogout } = props;
   const [view, setView] = useOwnerView();
   // "Para empezar" (SPEC 10), ticked here as the owner goes; the server keeps it.
   const [checklist, setChecklist] = useState<Checklist | null>(props.checklist);
@@ -265,14 +268,32 @@ function OwnerScreen(props: {
     setView({ ...view, section });
     window.scrollTo(0, 0);
   };
+  const cartelPath = `/cartel/${encodeURIComponent(publicId)}`;
+  // Opened from here: the checklist row is done (self-registered stalls only).
+  const markCartel = () => {
+    if (props.checklist) api.cartelOpened(publicId).then(() => tick("cartel"), () => undefined);
+  };
   const onRow = (key: ChecklistKey) => {
     if (key === "cartel") {
-      // Opened from here: the row is done (the cartel itself is a public page).
-      window.open(`/cartel/${encodeURIComponent(publicId)}`, "_blank", "noopener");
-      api.cartelOpened(publicId).then(() => tick("cartel"), () => undefined);
+      window.open(cartelPath, "_blank", "noopener");
+      markCartel();
     } else if (key === "pilon") show("pilon");
     else if (key === "workers") show("celulares");
   };
+  // Caja 1's link for "Abrir mi Caja", from the owner's own devices list. Read
+  // again when the section changes, so switching it off in Celulares hides it.
+  const [cajaPath, setCajaPath] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canCharge) return;
+    let alive = true;
+    api
+      .ownerDevices(apiBase)
+      .then((list) => alive && setCajaPath(cajaOnePath(list.devices)))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [apiBase, canCharge, view.section]);
   return (
     <main className="screen owner owner-page">
       <header className="owner-header">
@@ -282,6 +303,8 @@ function OwnerScreen(props: {
         </p>
         <h1 className="stall-name">{name}</h1>
       </header>
+
+      <StallShortcuts canCharge={canCharge} cartelPath={cartelPath} cajaPath={cajaPath} onCartel={markCartel} />
 
       <InstallInvite page="dueno" />
 

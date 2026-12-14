@@ -3193,3 +3193,18 @@ a.button-link {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* --- Owner page: "Ver mi cartel" and "Abrir mi Caja" ------------------------- */
+
+.stall-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.stall-shortcuts .button-link {
+  min-height: 60px;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
