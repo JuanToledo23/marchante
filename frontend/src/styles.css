@@ -919,6 +919,27 @@ button {
   background: var(--green-soft);
 }
 
+/* "Lo que te quedas": the estimate is the card's big number, on its own line. */
+.terminal-fee p {
+  margin: 0;
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.terminal-fee-amount {
+  display: block;
+  margin: 0.25rem 0;
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--fg);
+  font-feature-settings: "tnum" 1;
+}
+
+.terminal-fee .terminal-fee-note {
+  font-size: 0.95rem;
+}
+
 .figures {
   margin: 0;
   display: flex;

@@ -19,7 +19,11 @@ import {
   shareReport,
   shareText,
   showPilones,
+  showTerminalFee,
   spokenSummary,
+  TERMINAL_FEE_TITLE,
+  terminalFeeBody,
+  terminalFeeNote,
   type Period,
   type Summary,
 } from "../lib/summary";
@@ -128,6 +132,21 @@ function loadErrorText(error: unknown): string {
   return "No se pudieron cargar tus ventas. Intenta otra vez.";
 }
 
+/** "Lo que te quedas" (SPEC 08): nothing at all below a one-centavo estimate. */
+export function TerminalFeeCard({ summary: s }: { summary: Summary }) {
+  if (!showTerminalFee(s)) return null;
+  const body = terminalFeeBody(s);
+  return (
+    <section className="card terminal-fee" aria-labelledby="terminal-fee-title">
+      <h3 id="terminal-fee-title">{TERMINAL_FEE_TITLE}</h3>
+      <p>
+        {body.before} <strong className="terminal-fee-amount">{body.amount}</strong> {body.after}
+      </p>
+      <p className="hint terminal-fee-note">{terminalFeeNote(s)}</p>
+    </section>
+  );
+}
+
 function SummaryView({
   summary: s,
   stallName,
@@ -193,6 +212,8 @@ function SummaryView({
               </p>
             )}
           </section>
+
+          <TerminalFeeCard summary={s} />
 
           <section className="card" aria-labelledby="breakdown-title">
             <h3 id="breakdown-title">{BREAKDOWN_TITLE[s.period]}</h3>

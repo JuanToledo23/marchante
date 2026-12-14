@@ -52,6 +52,10 @@ export interface Summary {
   new_customers: number;
   rewards: number;
   pilon_enabled: boolean;
+  /** "Lo que te quedas" (SPEC 08): centavos a card terminal would have charged on amount_centavos. */
+  terminal_fee_estimate: number;
+  /** The rate behind it, as an exact decimal string ("0.04"). Never hardcoded here. */
+  terminal_fee_rate: string;
   /** Null when the previous period had no payments at all. */
   comparison: Comparison | null;
   breakdown: BreakdownRow[];
@@ -226,6 +230,45 @@ export function bestDayText(s: Pick<Summary, "best_day">): string | null {
   return s.best_day === null ? null : `Tu mejor día: ${weekdayName(s.best_day)}.`;
 }
 
+// --- "Lo que te quedas" (SPEC 08) ----------------------------------------------------
+
+/** The card, the report line and the spoken sentence exist only from $0.01 up. */
+export function showTerminalFee(s: Pick<Summary, "terminal_fee_estimate">): boolean {
+  return s.terminal_fee_estimate >= 1;
+}
+
+/** The estimate as shown: whole pesos (half up) from $10, exact centavos below. */
+export function terminalFeeShownCentavos(centavos: number): number {
+  return centavos >= 1000 ? Math.floor((centavos + 50) / 100) * 100 : centavos;
+}
+
+/** "$94", "$1,250", "$9.48", "$0.01". */
+export function formatTerminalFee(centavos: number): string {
+  const shown = terminalFeeShownCentavos(centavos);
+  return centavos >= 1000 ? wholePesos.format(shown / 100) : withCentavos.format(shown / 100);
+}
+
+/** "0.04" -> "4%", "0.035" -> "3.5%". */
+export function ratePercent(rate: string): string {
+  const percent = Math.round(Number(rate) * 10_000) / 100;
+  return `${percent.toLocaleString("es-MX", { maximumFractionDigits: 2 })}%`;
+}
+
+export const TERMINAL_FEE_TITLE = "Lo que te quedas";
+
+/** The card's body around the dominant number: before, the number, after. */
+export function terminalFeeBody(s: Pick<Summary, "amount_centavos" | "terminal_fee_estimate">) {
+  return {
+    before: `Cobraste ${formatPesos(s.amount_centavos)} con CoDi. Con una terminal habrías pagado cerca de`,
+    amount: formatTerminalFee(s.terminal_fee_estimate),
+    after: "en comisiones. Aquí pagaste $0.",
+  };
+}
+
+export function terminalFeeNote(s: Pick<Summary, "terminal_fee_rate">): string {
+  return `Cálculo aproximado: usa una comisión promedio de ${ratePercent(s.terminal_fee_rate)}, parecida a la de las terminales más usadas.`;
+}
+
 // --- Spoken summary (SPEC 03 section 4.4) ---------------------------------------------------
 
 const OPENING: Record<Period, string> = {
@@ -262,6 +305,10 @@ export function spokenSummary(s: Summary): string[] {
     const which = s.period === "week" ? "Tu mejor día" : "Tu mejor día de la semana";
     parts.push(`${which} fue el ${weekdayName(s.best_day)}.`);
   }
+  if (showTerminalFee(s)) {
+    const fee = amountToSpanish(terminalFeeShownCentavos(s.terminal_fee_estimate));
+    parts.push(`Con una terminal habrías pagado cerca de ${fee} en comisiones.`);
+  }
   return parts;
 }
 
@@ -292,6 +339,12 @@ export function shareText(stallName: string, s: Summary): string {
   if (showPilones(s)) lines.push(`Pilones: ${count(s.rewards)}`);
   if (s.best_hour !== null) lines.push(`Mejor hora: ${hourRange(s.best_hour)}`);
   if (s.best_day !== null) lines.push(`Mejor día: ${weekdayName(s.best_day)}`);
+  if (showTerminalFee(s)) {
+    lines.push(
+      "",
+      `Con terminal habrías pagado cerca de ${formatTerminalFee(s.terminal_fee_estimate)} en comisiones (aproximado). Con CoDi: $0.`,
+    );
+  }
   lines.push("", REPORT_FOOTER);
   return lines.join("\n");
 }

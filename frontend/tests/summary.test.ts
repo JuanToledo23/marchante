@@ -38,6 +38,10 @@ function summary(patch: Partial<Summary> = {}): Summary {
     new_customers: 7,
     rewards: 2,
     pilon_enabled: true,
+    // The "Lo que te quedas" fields start hidden so the older exact texts stay
+    // as they were; the SPEC 08 tests set them.
+    terminal_fee_estimate: 0,
+    terminal_fee_rate: "0.04",
     comparison: { previous_centavos: 205_000, difference_centavos: 30_000, direction: "more" },
     breakdown: [],
     best_hour: 13,
@@ -331,6 +335,21 @@ describe("WhatsApp report", () => {
       expect(text).not.toMatch(/https?:|www\.|wa\.me|\/dueno\/|\/caja\/|:\/\//i);
       expect(text).not.toMatch(/[*_~`#]/);
     }
+  });
+});
+
+describe("WhatsApp report: Lo que te quedas (SPEC 08)", () => {
+  const feeLine = "Con terminal habrías pagado cerca de $94 en comisiones (aproximado). Con CoDi: $0.";
+
+  it("adds the terminal line before the footer when the estimate shows", () => {
+    const lines = shareText("Puesto Jefe", summary({ terminal_fee_estimate: 9_400 })).split("\n");
+    expect(lines.slice(-4)).toEqual(["", feeLine, "", "Solo lo cobrado con el código de Marchante."]);
+  });
+
+  it("leaves it out below one centavo", () => {
+    const text = shareText("Puesto Jefe", summary({ terminal_fee_estimate: 0 }));
+    expect(text).not.toContain("terminal");
+    expect(text).not.toContain("Con CoDi");
   });
 });
 
