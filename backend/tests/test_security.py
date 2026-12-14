@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app import security
-from app.main import app, create_app
+from app.main import app, create_app, serve
 from app.security import (
     ADMIN_BLOCK_SECONDS,
     ADMIN_MAX_FAILURES,
@@ -48,7 +48,7 @@ async def spa_client(tmp_path, monkeypatch):
     )
     (tmp_path / "robots.txt").write_text("User-agent: *\n")
     monkeypatch.setattr("app.main.get_settings", lambda: type("S", (), {"frontend_dist": str(tmp_path)})())
-    wrapped = SecurityHeaders(create_app())
+    wrapped = serve(create_app())
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped), base_url="http://testserver") as c:
         yield c
 
@@ -327,7 +327,7 @@ async def test_private_pages_point_at_their_own_manifest(spa_client, tmp_path):
         "<title>Marchante</title></head><body></body></html>"
     )
     # The fixture read index.html at startup; rebuild the app on the new file.
-    wrapped = SecurityHeaders(create_app())
+    wrapped = serve(create_app())
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=wrapped), base_url="http://testserver") as c:
         caja = (await c.get("/caja/abc-123_XYZ")).text
         owner = (await c.get("/dueno/own-456")).text

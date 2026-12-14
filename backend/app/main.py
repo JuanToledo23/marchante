@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app import admin, devices, owner, public, stalls, summary, webhooks
+from app.compression import CompressText
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
 from app.reconcile import Reconciler
@@ -134,5 +135,10 @@ def create_app() -> FastAPI:
 
 
 # The security headers wrap the whole app, outside Starlette's error middleware,
-# so even an unexpected 500 carries them (SPEC 04 section 4.5).
-app = SecurityHeaders(create_app())
+# so even an unexpected 500 carries them (SPEC 04 section 4.5). Text responses
+# are gzipped just inside them; the live event stream never is (app.compression).
+def serve(inner: FastAPI) -> SecurityHeaders:
+    return SecurityHeaders(CompressText(inner))
+
+
+app = serve(create_app())

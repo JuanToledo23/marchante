@@ -1510,3 +1510,28 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   public page looks in WhatsApp (the Open Graph tags are tested, not a real
   preview).
 
+## L. Small technical fixes
+
+- **ADR-35 / L1, gzip for text responses.** `/voz/manifest.json` (443,467
+  bytes) was sent uncompressed to the home page and to every Caja; gzipped
+  it is 46,170 bytes. `app.compression.CompressText` wraps the app just
+  inside the security headers (`app.main.serve`): Starlette's
+  `GZipMiddleware` (level 6, responses of 500 bytes or more), restricted to
+  an allow-list of media types: `text/html`, `text/css`, `text/javascript`,
+  `application/javascript`, `application/json`, `application/manifest+json`.
+  Everything else goes out untouched: the live event stream
+  (`text/event-stream`, never compressed or buffered, so a payment still
+  arrives at once), MP3s, images, fonts. Brotli would need a new runtime
+  dependency (`brotli` is not installed), so only gzip is offered. Cache
+  headers are unchanged; a compressed response adds `Content-Encoding`,
+  `Vary: Accept-Encoding`, and drops `Content-Length` for files streamed in
+  chunks. Fetch, the service worker's Cache API and the Caja's clip player
+  decode gzip transparently (the end-to-end voice and offline tests pass
+  against the compressed server). A static file keeps the same `ETag` in
+  both encodings; browsers key their caches on `Vary`, so this is harmless
+  here.
+
+### L.1 Could not verify
+
+- Compression through Fly's proxy and on real phones (checked against
+  uvicorn locally and in the end-to-end suite only).
