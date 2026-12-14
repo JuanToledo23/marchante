@@ -127,6 +127,15 @@ export function PrivacyView() {
         </p>
       </section>
 
+      <section aria-labelledby="dueno">
+        <h2 id="dueno">Si tienes un puesto</h2>
+        <p>
+          Guardamos el número de tu celular para que puedas entrar a tu puesto. Cuando entras, te mandamos un código
+          por mensaje (SMS) a través de <strong>Twilio</strong>, un servicio de mensajes. Twilio recibe tu número solo
+          para mandarte ese código.
+        </p>
+      </section>
+
       <section aria-labelledby="cambios">
         <h2 id="cambios">Cambios al aviso</h2>
         <p>Si este aviso cambia, publicaremos la nueva versión en esta misma página, con su fecha.</p>

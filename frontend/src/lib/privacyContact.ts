@@ -5,4 +5,4 @@
 export const RESPONSIBLE_NAME = "Juan Alberto Toledo Tello";
 export const CONTACT_EMAIL = "johntoledot@gmail.com";
 /** Date of the current version of the privacy notice. */
-export const PRIVACY_NOTICE_DATE = "10 de diciembre de 2026";
+export const PRIVACY_NOTICE_DATE = "14 de diciembre de 2026";
