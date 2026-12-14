@@ -79,8 +79,15 @@ export function codiBankNames(banks: BankTable): string[] {
 export const CONSENT_TEXT =
   "Autorizo a Marchante a registrar esta cuenta para recibir cobros con CoDi. El dinero llega directo a mi cuenta; Marchante no lo toca.";
 
-export const WHERE_IS_MY_CLABE =
-  "Abre la app de tu banco. Entra a tu cuenta. Busca «CLABE» o «Datos de la cuenta». Son 18 números.";
+/** "¿Dónde encuentro mi CLABE?": three picture steps, in order (SPEC 12 Part B). */
+export const WHERE_IS_MY_CLABE_STEPS = [
+  "Abre la app de tu banco.",
+  "Entra a tu cuenta.",
+  "Busca «CLABE» o «Datos de la cuenta». Son 18 números.",
+] as const;
+
+/** Under the steps. */
+export const WHERE_IS_MY_CLABE_STATEMENT = "También viene en tu estado de cuenta.";
 
 export const HOLDER_ERROR = "Escribe el nombre del titular, como aparece en tu banco.";
 export const CONSENT_ERROR = "Para registrar tu cuenta, marca la casilla de autorización.";

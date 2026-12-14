@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { AccountTapDrawing, AppGridDrawing, ClabeDigitsDrawing, StatementDrawing } from "../components/Drawings";
 import { ListenButton } from "../components/ExampleStory";
 import HelpButton from "../components/HelpButton";
 import Wordmark from "../components/Wordmark";
@@ -9,7 +10,8 @@ import {
   CONSENT_ERROR,
   CONSENT_TEXT,
   HOLDER_ERROR,
-  WHERE_IS_MY_CLABE,
+  WHERE_IS_MY_CLABE_STATEMENT,
+  WHERE_IS_MY_CLABE_STEPS,
   clabeBankEntry,
   clabeDigits,
   clabeError,
@@ -146,6 +148,40 @@ export function CodiBanks({ banks, open, onToggle }: { banks: BankTable; open: b
   );
 }
 
+/** Labels of the CLABE guide's drawings, one per step (SPEC 12 Part B). */
+export const WHERE_IS_MY_CLABE_DRAWINGS = [
+  "Dibujo: la pantalla de inicio del celular con la app del banco marcada",
+  "Dibujo: un dedo toca tu cuenta en la app del banco",
+  "Dibujo: los 18 números de la CLABE marcados en la pantalla",
+] as const;
+
+export const STATEMENT_DRAWING = "Dibujo: un estado de cuenta en papel";
+
+const WHERE_DRAWINGS = [AppGridDrawing, AccountTapDrawing, ClabeDigitsDrawing];
+
+/** "¿Dónde encuentro mi CLABE?" opened: three picture steps and the statement line. */
+export function WhereIsMyClabe() {
+  return (
+    <div id="where-clabe" className="where-clabe clabe-guide">
+      <ol className="install-steps clabe-guide-steps">
+        {WHERE_IS_MY_CLABE_STEPS.map((step, i) => {
+          const Picture = WHERE_DRAWINGS[i];
+          return (
+            <li key={step}>
+              <Picture label={WHERE_IS_MY_CLABE_DRAWINGS[i]} />
+              <span>{step}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="clabe-guide-statement">
+        <StatementDrawing label={STATEMENT_DRAWING} />
+        <span>{WHERE_IS_MY_CLABE_STATEMENT}</span>
+      </p>
+    </div>
+  );
+}
+
 export function BankForm(props: {
   stallName: string;
   values: BankFormValues;
@@ -215,11 +251,7 @@ export function BankForm(props: {
         >
           {SETUP_TEXT.whereLink}
         </button>
-        {showWhere && (
-          <p id="where-clabe" className="where-clabe">
-            {WHERE_IS_MY_CLABE}
-          </p>
-        )}
+        {showWhere && <WhereIsMyClabe />}
         <label className="consent">
           <input
             type="checkbox"

@@ -26,23 +26,30 @@ function Phone({ children }: { children?: ReactNode }) {
   );
 }
 
-function Drawing({ children, className }: { children: ReactNode; className?: string }) {
+/**
+ * Without `label` the drawing is decorative (aria-hidden): the words next to it
+ * say the same. With `label` it is an image with that accessible name (SPEC 12
+ * Part B picture guides).
+ */
+function Drawing({ children, className, label }: { children: ReactNode; className?: string; label?: string }) {
+  const a11y = label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const };
   return (
-    <svg
-      className={`drawing${className ? ` ${className}` : ""}`}
-      viewBox="0 0 120 120"
-      aria-hidden="true"
-      focusable="false"
-    >
+    <svg className={`drawing${className ? ` ${className}` : ""}`} viewBox="0 0 120 120" focusable="false" {...a11y}>
       {children}
     </svg>
   );
 }
 
+interface DrawingProps {
+  className?: string;
+  /** When present, the drawing gets role="img" and this aria-label instead of aria-hidden. */
+  label?: string;
+}
+
 /** A phone pointing its camera frame at a QR code. */
-export function ScanDrawing({ className }: { className?: string }) {
+export function ScanDrawing({ className, label }: DrawingProps) {
   return (
-    <Drawing className={className}>
+    <Drawing className={className} label={label}>
       <Phone>
         {/* camera frame corners */}
         <path d="M42 36v-8h8M70 28h8v8M78 76v8h-8M50 84h-8v-8" {...STROKE} />
@@ -59,9 +66,9 @@ export function ScanDrawing({ className }: { className?: string }) {
 }
 
 /** A phone with an amount being typed. */
-export function AmountDrawing({ className }: { className?: string }) {
+export function AmountDrawing({ className, label }: DrawingProps) {
   return (
-    <Drawing className={className}>
+    <Drawing className={className} label={label}>
       <Phone>
         {/* a dollar sign drawn with strokes, then the amount's underline */}
         <path d="M49 31c-2-2-9-2-9 3s9 4 9 9-7 5-9 3M44.5 28v22" {...STROKE} strokeWidth={3} />
@@ -77,9 +84,9 @@ export function AmountDrawing({ className }: { className?: string }) {
 }
 
 /** A phone with a check mark: the payment is approved. */
-export function ApproveDrawing({ className }: { className?: string }) {
+export function ApproveDrawing({ className, label }: DrawingProps) {
   return (
-    <Drawing className={className}>
+    <Drawing className={className} label={label}>
       <Phone>
         <g className="drawing-check">
           <circle cx="60" cy="56" r="17" {...STROKE} />
@@ -136,6 +143,81 @@ export function AddToHomeStepDrawing() {
       <rect x="84" y="50" width="20" height="20" rx="4" {...STROKE} strokeWidth={3} />
       <path d="M94 54v12M88 60h12" {...STROKE} strokeWidth={3} />
       <path d="M18 32h36M18 88h44" {...STROKE} strokeWidth={2} />
+    </Drawing>
+  );
+}
+
+/*
+ * "¿Dónde encuentro mi CLABE?" guide (SPEC 12 Part B): a generic phone with
+ * generic shapes. No bank names, no logos, no copy of any real bank app.
+ * Each one always has a text alternative (`label`).
+ */
+
+/** Step 1: a phone's home screen, a grid of app squares, one of them circled. */
+export function AppGridDrawing({ className, label }: DrawingProps & { label: string }) {
+  const squares = [26, 42, 58, 74].flatMap((y) => [41, 55, 69].map((x) => ({ x, y })));
+  return (
+    <Drawing className={className} label={label}>
+      <Phone>
+        {squares.map(({ x, y }) =>
+          x === 55 && y === 42 ? (
+            <rect key={`${x}-${y}`} x={x} y={y} width="10" height="10" rx="2" fill="currentColor" />
+          ) : (
+            <rect key={`${x}-${y}`} x={x} y={y} width="10" height="10" rx="2" {...STROKE} strokeWidth={2} />
+          ),
+        )}
+        <circle cx="60" cy="47" r="12" {...STROKE} strokeWidth={3} strokeDasharray="5 5" />
+      </Phone>
+    </Drawing>
+  );
+}
+
+/** Step 2: an account card on the phone, with a finger tap on it. */
+export function AccountTapDrawing({ className, label }: DrawingProps & { label: string }) {
+  return (
+    <Drawing className={className} label={label}>
+      <Phone>
+        <path d="M42 30h22" {...STROKE} strokeWidth={3} />
+        <rect x="40" y="40" width="40" height="26" rx="5" {...STROKE} strokeWidth={3} />
+        <path d="M46 50h16M46 58h24" {...STROKE} strokeWidth={3} />
+        <path d="M42 78h36M42 90h26" {...STROKE} strokeWidth={2} />
+        {/* the tap: a dot with a ring around it */}
+        <circle cx="72" cy="56" r="4" fill="currentColor" />
+        <circle cx="72" cy="56" r="10" {...STROKE} strokeWidth={2} strokeDasharray="4 4" />
+      </Phone>
+    </Drawing>
+  );
+}
+
+/** Step 3: a label line and 18 small digit marks (three rows of 3 + 3), inside a highlight box. */
+export function ClabeDigitsDrawing({ className, label }: DrawingProps & { label: string }) {
+  const dots = [50, 60, 70].flatMap((y) => [45, 50, 55, 65, 70, 75].map((x) => ({ x, y })));
+  return (
+    <Drawing className={className} label={label}>
+      <Phone>
+        <path d="M42 30h20" {...STROKE} strokeWidth={3} />
+        <rect x="38" y="40" width="44" height="40" rx="6" {...STROKE} strokeWidth={3} strokeDasharray="5 5" />
+        {dots.map(({ x, y }) => (
+          <circle key={`${x}-${y}`} cx={x} cy={y} r="2" fill="currentColor" />
+        ))}
+        <path d="M42 92h28" {...STROKE} strokeWidth={2} />
+      </Phone>
+    </Drawing>
+  );
+}
+
+/** A plain paper statement: folded corner, text lines and a row of digit marks. */
+export function StatementDrawing({ className, label }: DrawingProps & { label: string }) {
+  return (
+    <Drawing className={className} label={label}>
+      <path d="M28 10h48l16 16v84H28z" {...STROKE} />
+      <path d="M76 10v16h16" {...STROKE} />
+      <path d="M38 34h26M38 48h44M38 60h36" {...STROKE} strokeWidth={3} />
+      <rect x="34" y="72" width="52" height="16" rx="4" {...STROKE} strokeWidth={3} strokeDasharray="5 5" />
+      {[42, 48, 54, 66, 72, 78].map((x) => (
+        <circle key={x} cx={x} cy="80" r="2" fill="currentColor" />
+      ))}
+      <path d="M38 98h30" {...STROKE} strokeWidth={2} />
     </Drawing>
   );
 }

@@ -3435,6 +3435,109 @@ a.button-link {
   color: var(--negro);
 }
 
+/* SPEC 12 Part B: picture guides */
+
+/* "¿Dónde encuentro mi CLABE?": three picture steps inside the green panel. */
+.clabe-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--fg);
+}
+
+.clabe-guide-steps li {
+  grid-template-columns: 80px 1fr;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.clabe-guide-steps .drawing,
+.clabe-guide-statement .drawing {
+  width: 80px;
+  height: 80px;
+}
+
+.clabe-guide-statement {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  font-size: 1.125rem;
+}
+
+/* QR page: the sentence, three captioned drawings in a row, the CoDi note. */
+.qr-guide {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.qr-guide .qr-instructions {
+  margin: 0;
+}
+
+.qr-guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.qr-guide-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.qr-guide-steps .drawing {
+  width: min(88px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.qr-guide-codi {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+@media (min-width: 480px) {
+  .qr-guide-steps li {
+    font-size: 1.0625rem;
+  }
+
+  .qr-guide-steps .drawing {
+    width: 96px;
+  }
+}
+
+@media print {
+  .qr-guide {
+    border: 0;
+    padding: 0;
+    break-inside: avoid;
+  }
+
+  .qr-guide-steps .drawing {
+    width: 22mm;
+  }
+}
+
 /* SPEC 12 Part A: "Cobrar con monto" in the Caja */
 
 .charge-card {
