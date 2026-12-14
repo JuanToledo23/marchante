@@ -41,6 +41,10 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
 - **Etapa 9** (`SPEC_09_marchante_entrar_con_celular.md`): el dueño entra a
   su puesto con su número de celular y un código por SMS, en lugar del enlace
   secreto. Las Cajas siguen con su enlace.
+- **Etapa 12** (`SPEC_12_marchante_cobro_con_monto_guias_segundo_puesto.md`):
+  **Cobrar con monto** desde la Caja (un QR por el total exacto, en la
+  pantalla), guías con dibujos para encontrar la CLABE y para pagar, y
+  **Agregar otro puesto**.
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
@@ -93,7 +97,8 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
    conviene revisar Celulares y borrar los que no se reconozcan.
 2. **Página del QR** (`/qr/{id}`): muestra el QR tal como lo entrega pey, con
    la instrucción «Escanea desde la app de tu banco, escribe el monto y
-   aprueba». Se imprime en una sola hoja.
+   aprueba», un dibujo por paso y «La primera vez, tu banco puede pedirte
+   activar CoDi. Solo se hace una vez.». Se imprime en una sola hoja.
    **Cartel** (`/cartel/{id}`, cuarto enlace en `/admin`): una hoja tamaño
    carta, con el letrero de Marchante arriba y un marco de rótulo alrededor
    (sale bien también en blanco y negro), el nombre del puesto, «Paga aquí con CoDi»,
@@ -109,6 +114,18 @@ Recuperación (cada 5 min): GET /transaction/codi/qr/{id} en pey ──▶ mismo
    Desde ahí cada pago suena con una campanita y se dice en voz alta, uno por
    uno y una sola vez. También muestra el último pago en grande, el botón
    **Repetir último** y los pagos del día.
+   **Cobrar con monto** (SPEC 12): quien cobra escribe el total en un teclado
+   grande en la pantalla, toca **Mostrar código** y la Caja muestra un QR por
+   ese monto exacto («Cobro de $85.00», «Vence en 9:41»), que el cliente
+   escanea de la pantalla. Al pagarse se anuncia como cualquier pago, cuenta
+   para el pilón y la pantalla dice «Cobrado: $85.00»; a los 8 segundos
+   vuelve sola. El QR fijo del puesto no cambia. El QR por monto vence en 10
+   minutos; **Cancelar** solo lo quita de la pantalla (pey no tiene
+   cancelación). Ningún pago se pierde: si el mismo código se paga dos veces,
+   o después de cancelarlo o de vencer en la Caja, el pago se guarda y se
+   anuncia, y la Caja avisa «Este código se pagó dos veces. Revísalo con tu
+   cliente.». Máximo 60 códigos por puesto por hora. El dinero va a la misma
+   cuenta que el QR fijo del puesto (ADR-50).
 4. **Si se cae el internet**, la Caja lo muestra en grande y dice «Sin
    conexión» en menos de 15 segundos. Al volver dice «Conexión recuperada» y
    recibe los pagos que se perdió: anuncia los de 120 segundos o menos y lista
@@ -296,7 +313,9 @@ creas tu puesto.»).
    dígito verificador) y la casilla de autorización. Al tocar **Registrar mi
    cuenta**, el servidor registra la cuenta con pey (`POST /bank-account`).
    Bajo la CLABE se ve el nombre del banco. Máximo 3 intentos por puesto al
-   día.
+   día. «¿Dónde encuentro mi CLABE?» abre tres pasos con dibujos («Abre la
+   app de tu banco.», «Entra a tu cuenta.», «Busca «CLABE» o «Datos de la
+   cuenta». Son 18 números.») y «También viene en tu estado de cuenta.».
 4. «Tu cuenta está en revisión.»: Banxico tarda hasta 5 días hábiles. Mientras
    tanto puede escuchar un ejemplo y ajustar su pilón.
 5. Cuando pey dice que la cuenta está activa, se crea el QR del puesto con
@@ -312,6 +331,13 @@ webhook `bank.account.updated` (sin creerle al contenido del webhook), cada
 pasada de la recuperación de pagos y al abrir la página del puesto (máximo una
 vez por minuto). Mientras la cuenta no está activa, el cartel, el QR y la Caja
 dicen «Tu puesto todavía no puede cobrar.»
+
+**Otro puesto.** Un dueño con sesión ve **Agregar otro puesto** en «Tus
+puestos» y al final de Inicio, arriba de «Cerrar sesión en este celular».
+Lleva a «Crea tu puesto» y luego a «Tu cuenta para recibir», como el primero;
+después se abre el puesto nuevo, y «Cambiar de puesto» regresa a la lista.
+Los límites no cambian (3 puestos por dueño, 1 nuevo cada 24 horas); con 3
+puestos el botón no aparece.
 
 Los puestos que ya existían y los que crea el administrador quedan como
 **legacy**: cobran con la cuenta de la API como siempre y no cambian (ADR-45).
@@ -425,6 +451,15 @@ dejar de ser fácil para cualquiera:
   botón principal.
 - **El cartel sale bien en blanco y negro**: en papel usa el letrero de un
   solo color.
+- **Dibujos de línea** (`frontend/src/components/Drawings.tsx`), SVG en el
+  código, con el trazo y los colores de la marca, sin logotipos ni pantallas
+  de ningún banco (ADR-52):
+  - escanear, escribir el monto y aprobar: página principal, cartel y, con
+    texto alternativo, la página del QR;
+  - la Caja que habla: página principal;
+  - compartir y «Agregar a inicio»: guía para instalar en iPhone;
+  - «¿Dónde encuentro mi CLABE?»: la app del banco entre otras, tocar la
+    cuenta, los 18 números marcados y el estado de cuenta en papel.
 
 Todos los archivos de la marca salen de una sola imagen,
 `brand/source/identidad-original.jpeg`, con un script que se puede volver a

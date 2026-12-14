@@ -1899,3 +1899,94 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   - *Rejected:* real routes (`/admin/puesto/…`) would need new server
     routes and robots/CSP review for no gain; a hamburger menu hides the
     sections from people who do not know to look for it.
+
+## P. Stage 12 (amount charge in the Caja, picture guides, second stall)
+
+- **ADR-50, amount charges: a second, optional QR per sale, and every payment
+  is recorded.** The stall keeps its one fixed open-amount QR (ADR-2). From
+  the Caja, "Cobrar con monto" creates a QR for exactly the typed total
+  (`POST /api/caja/{token}/cobros`, authorized by the device token like every
+  Caja endpoint: unknown 404, off or deleted 403, a stall that cannot charge
+  409). pey `POST /codi/qr` gets the amount in pesos, `expiration` 600 s, the
+  fixed QR's concept and metadata (`stall_id`), plus `kind: amount_charge` and
+  the local `amount_charge_id`.
+  - *Money routing.* `admin.qr_bank_account_id` is now the one function that
+    decides where any QR of a stall sends the money; `admin.create_stall_qr`
+    calls it for the fixed QR (activation in `signup.apply_bank_status`, admin
+    creation) and for amount charges. Legacy: no `bankAccountId` (the API
+    key's default account, as always). Any other status: the stall's own
+    `pey_bank_account_id`; without one it raises `NoBankAccount` before pey
+    is called, and the endpoint answers 409. There is no fallback to the
+    default account. Before this stage the decision lived in the callers
+    (the admin passed nothing, activation passed the account id).
+  - *Data (migration 0007).* Table `amount_charges` (stall, device, pey QR
+    id, amount, created, expires, first paid at, payments count, cancelled
+    at) and `payments.amount_charge_id`. The row is inserted and committed
+    before pey is called, because its id goes in the metadata; it is deleted
+    if pey fails (the attempt is given back). The limit, 60 per stall per
+    hour, counts rows under a per-stall advisory lock, so concurrent taps
+    cannot both pass it; it lives in the database, not process memory.
+  - *Matching.* `intake.match_stall`, used by the webhook: the stall's fixed
+    QR id, else an amount charge's QR id, else the metadata's stall id (and
+    the metadata's charge id only if that charge belongs to that stall). The
+    last case covers a crash between pey's answer and storing the QR id.
+  - *Why every payment is recorded.* One CoDi QR can be paid many times until
+    it expires (SPEC 01, verified), the customer's bank may take the payment
+    after the Caja's countdown, and "Cancelar" does not reach pey. The money
+    has moved in every one of those cases, so the payment is stored,
+    announced and counted for the pilón exactly like any other
+    (`intake.record_payment`, same transaction). The charge only counts it
+    (`payments_count`, `first_paid_at`); from the second payment on, the live
+    event carries `amount_charge_repeat` and every Caja of the stall shows
+    "Este código se pagó dos veces. Revísalo con tu cliente." The merchant
+    sorts out the refund with the customer; Marchante cannot.
+  - *Recovery.* The loop reads each amount QR created in the last 24 hours
+    (`GET /transaction/codi/qr/{id}`) on every pass until a pass that began
+    10 minutes after the QR expired has read it completely; then it is not
+    read again (an in-memory set; a restart reads the last 24 hours once
+    more). A pey rate limit ends the pass as for stalls.
+  - *The Caja.* It knows a code was paid from the payment event's
+    `amount_charge_id`, which is stored on the payment, so a payment that
+    arrives through the replay after a reconnection also turns the code into
+    "Cobrado". The repeat notice is live only (it is not stored per payment).
+    The countdown is measured on the server's clock (`expires_at` minus
+    `server_now`, moved to the phone's clock); the local expiry is computed
+    before pey is called, so it never outlasts pey's. Without connection the
+    option is disabled and the existing "Sin conexión" banner shows.
+  - *Rejected:* replacing the fixed QR, or making the amount QR the default
+    (the merchant would have to touch the phone for every sale, which ADR-2
+    avoided); storing the QR string (a reload goes back to the Caja's main
+    screen; a new code takes one tap).
+- **ADR-51, "Cancelar" is local; pey has no cancel.** pey's API has no way to
+  cancel or expire a CoDi QR early (SPEC 01: no cancel, refund or expiry
+  events). "Cancelar" therefore only sets `amount_charges.cancelled_at` and
+  takes the code off the screen; the QR stays payable at pey until its 600
+  seconds pass. A payment made in that window is recorded and announced
+  (ADR-50), and the count on the charge shows it was paid after the cancel.
+  The cancel request is fire-and-forget on the Caja: if it fails, the screen
+  still goes back, because nothing about the money depends on it.
+- **ADR-52, generic drawn guides instead of bank screenshots.** "¿Dónde
+  encuentro mi CLABE?" and the QR page's how-to-pay steps are inline SVG line
+  drawings in the product's stroke style (`components/Drawings.tsx`): a
+  generic phone, a grid of generic app squares, an account row, eighteen
+  digit marks, a paper statement. Never a bank's name, logo, colors or
+  screen. Why: every bank app looks different and changes often, so a
+  screenshot of one is wrong for most merchants and soon wrong for all; a
+  real bank's look also raises trademark questions and can read as an
+  endorsement. The drawings carry a text alternative (`role="img"` with an
+  `aria-label`) where they explain a step; on the landing and the cartel they
+  stay decorative next to words that say the same. The printed cartel is
+  unchanged. The words of each step stay the same as before, so the
+  drawings add to them and never replace them.
+- **ADR-53, a second stall from the owner's own screens.** "Agregar otro
+  puesto" in "Tus puestos" (outline button) and in Inicio's bottom card (a
+  link above "Cerrar sesión en este celular") opens `/entrar#nuevo`, which
+  for a logged-in owner below the limit shows the existing "Crea tu puesto";
+  then the existing bank form. The limits and their message are the
+  server's, unchanged (3 stalls per owner, 1 new per 24 hours). Both entry
+  points hide at 3 stalls (the count comes from `GET /api/entrar/sesion`,
+  already used for "Cambiar de puesto"); within 24 hours of the last stall
+  they still show and the server answers with the existing message. The new
+  stall's bank form now carries "Cambiar de puesto" when the owner has more
+  than one stall. Only for owner sessions: an owner link (`/dueno/…`) has no
+  owner to add a stall to. No backend change.
