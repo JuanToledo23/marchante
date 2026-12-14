@@ -16,6 +16,7 @@ only counted.
 import calendar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -23,6 +24,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import TERMINAL_FEE_RATE
 from app.db import session_dep
 from app.owner import stall_by_owner_token
 from app.serializers import iso
@@ -202,6 +204,15 @@ def _best(amounts: dict[int, int]) -> int | None:
     return min(amounts, key=lambda k: (-amounts[k], k))
 
 
+def terminal_fee_estimate(amount_centavos: int, rate: Decimal = TERMINAL_FEE_RATE) -> int:
+    """What a card terminal would have charged on `amount_centavos`, in centavos.
+
+    pesos * rate rounded half up to 2 decimals, done in Decimal on whole centavos
+    (the same thing, one unit down). Never a float.
+    """
+    return int((Decimal(amount_centavos) * rate).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 async def compute_summary(session: AsyncSession, stall_id: int, pilon_enabled: bool, period: Period, now: datetime) -> dict[str, Any]:
     bounds = period_bounds(period, now)
     params = {"stall_id": stall_id, "start": bounds.start, "end": bounds.end}
@@ -258,6 +269,10 @@ async def compute_summary(session: AsyncSession, stall_id: int, pilon_enabled: b
         "returning_customers": customers.returning,
         "new_customers": customers.customers - customers.returning,
         "rewards": totals["rewards"],
+        # "Lo que te quedas" (SPEC 08): from the same total as amount_centavos.
+        # The rate goes as a string so it stays exact; the page shows it as "4%".
+        "terminal_fee_estimate": terminal_fee_estimate(totals["amount"]),
+        "terminal_fee_rate": str(TERMINAL_FEE_RATE),
         "pilon_enabled": pilon_enabled,
         "comparison": comparison,
         "breakdown": _breakdown(period, local_now, by_bucket),

@@ -1,8 +1,14 @@
 """Application settings, read from environment variables (and `.env` in dev)."""
 
+from decimal import Decimal
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# "Lo que te quedas" (SPEC 08): an average card-terminal commission, used only to
+# estimate what the owner would have paid. Fixed on purpose (ADR-36), not an env var.
+TERMINAL_FEE_RATE = Decimal("0.04")
 
 
 class Settings(BaseSettings):

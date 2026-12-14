@@ -12,13 +12,14 @@ import logging
 import random
 import time as clock
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 
 from app.db import get_engine, get_sessionmaker
 from app.main import MaskPrivateTokens
-from app.summary import compute_summary, period_bounds
+from app.summary import compute_summary, period_bounds, terminal_fee_estimate
 from tests.helpers import make_stall
 
 OWNER = "owner-token-summary-01"
@@ -504,8 +505,45 @@ async def test_api_returns_the_summary_without_payer_data(client, stall_id, fixe
     assert set(body) == {
         "period", "date", "start", "server_now", "amount_centavos", "payments", "customers",
         "returning_customers", "new_customers", "rewards", "pilon_enabled", "comparison",
-        "breakdown", "best_hour", "best_day",
+        "breakdown", "best_hour", "best_day", "terminal_fee_estimate", "terminal_fee_rate",
     }
+
+
+# --- "Lo que te quedas" (SPEC 08) -----------------------------------------------
+
+
+def test_terminal_fee_estimate_normal_total():
+    # $2,350.00 at 4% is $94.00.
+    assert terminal_fee_estimate(235_000) == 9_400
+
+
+def test_terminal_fee_estimate_zero_total():
+    assert terminal_fee_estimate(0) == 0
+
+
+def test_terminal_fee_estimate_below_one_centavo_is_zero():
+    # $0.12 at 4% is $0.0048: rounds to $0.00, so the page shows nothing.
+    assert terminal_fee_estimate(12) == 0
+    # $0.13 at 4% is $0.0052: the first estimate the page shows, $0.01.
+    assert terminal_fee_estimate(13) == 1
+
+
+def test_terminal_fee_estimate_rounds_half_up():
+    # With whole centavos at 4% an exact half never happens, so a 5% rate shows
+    # the rounding: $0.10 -> $0.005 -> $0.01 and $0.50 -> $0.025 -> $0.03
+    # (banker's rounding would give $0.00 and $0.02).
+    assert terminal_fee_estimate(10, Decimal("0.05")) == 1
+    assert terminal_fee_estimate(50, Decimal("0.05")) == 3
+
+
+async def test_api_carries_the_terminal_fee_estimate(client, stall_id, fixed_now):
+    await pay(stall_id, NOW - timedelta(minutes=5), 18_700)
+    await pay(stall_id, NOW - timedelta(minutes=1), 5_000, "fpB")
+    body = (await client.get(f"/api/owner/{OWNER}/summary", params={"period": "today"})).json()
+    # $237.00 at 4% is $9.48.
+    assert body["amount_centavos"] == 23_700
+    assert body["terminal_fee_estimate"] == 948
+    assert body["terminal_fee_rate"] == "0.04"
 
 
 async def test_api_defaults_to_today(client, stall_id, fixed_now):
