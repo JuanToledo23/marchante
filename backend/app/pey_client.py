@@ -8,6 +8,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import get_settings
+from app.privacy import redact
 
 log = logging.getLogger(__name__)
 
@@ -161,7 +162,8 @@ def _status_from(data: Any, fallback_id: str | None = None) -> BankAccountStatus
     return BankAccountStatus(
         id=account_id[:64],
         codi_status=status,
-        error_message=str(message)[:500] if status == "ERROR" and message else None,
+        # pey's free text could echo the CLABE: redacted before it is cut and stored.
+        error_message=redact(str(message))[:500] if status == "ERROR" and message else None,
     )
 
 

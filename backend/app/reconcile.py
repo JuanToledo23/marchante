@@ -117,7 +117,8 @@ class Reconciler:
             return {}
 
         # SPEC 10: stalls whose bank account is in review ask pey for its status
-        # (an ACTIVE one gets its QR here). Never a legacy stall.
+        # (an ACTIVE one gets its QR here). Never a legacy stall. At most 20 per
+        # pass, not checked for 10 minutes, oldest first (ADR-47).
         try:
             await refresh_pending_bank_accounts()
         except Exception as exc:

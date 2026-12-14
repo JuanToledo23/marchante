@@ -64,6 +64,7 @@ describe("Tu cuenta para recibir: validation", () => {
       "Registrar mi cuenta"]) {
       expect(words).toContain(s);
     }
+    expect(words).toContain("Como aparece en tu banco Este nombre aparece en tu cartel y en tu página de cobro.");
     expect(html).toContain('inputMode="numeric"');
     expect(html).toContain(`<div role="alert"><p class="notice error">${CLABE_ERRORS.length}</p></div>`);
     expect(text(form({ clabe: "072180012345678900" }))).toContain(CLABE_ERRORS.invalid);

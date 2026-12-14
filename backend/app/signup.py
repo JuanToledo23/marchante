@@ -31,7 +31,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clabe as clabe_rules
@@ -64,6 +64,11 @@ SUBMISSIONS_WINDOW_SECONDS = 24 * 60 * 60
 # The owner's page asks pey again only when the last check is older than this.
 OWNER_CHECK_EVERY = timedelta(seconds=60)
 OWNER_CHECK_TIMEOUT_SECONDS = 5.0
+# The recovery loop: at most this many stalls per pass, oldest check first, and
+# only those not checked for this long (the webhook and the owner page are the
+# fast paths; this is the safety net).
+LOOP_CHECKS_PER_PASS = 20
+LOOP_CHECK_EVERY = timedelta(minutes=10)
 HOLDER_MAX = 120
 
 # The authorization text the owner ticks. Bump the version when the words change.
@@ -230,8 +235,19 @@ async def refresh_bank_status(stall_id: int, *, timeout_seconds: float = 15.0) -
     return await apply_bank_status(stall_id, account)
 
 
+async def mark_check_attempt(stall_id: int) -> None:
+    """Record a failed check's time, so the throttles count it like a success."""
+    async with get_sessionmaker()() as session, session.begin():
+        await session.execute(
+            update(Stall)
+            .where(Stall.id == stall_id, Stall.bank_status.in_(BANK_IN_REVIEW))
+            .values(bank_checked_at=utc_now())
+        )
+
+
 async def refresh_for_owner(session: AsyncSession, stall: Stall) -> None:
-    """The owner opened the page: ask pey if the last check is over a minute old."""
+    """The owner opened the page: ask pey if the last check (or failed attempt)
+    is over a minute old."""
     if bank_status(stall) not in BANK_IN_REVIEW:
         return
     if stall.bank_checked_at is not None and utc_now() - stall.bank_checked_at < OWNER_CHECK_EVERY:
@@ -240,18 +256,24 @@ async def refresh_for_owner(session: AsyncSession, stall: Stall) -> None:
         await refresh_bank_status(stall.id, timeout_seconds=OWNER_CHECK_TIMEOUT_SECONDS)
     except pey_client.PeyError as exc:
         log.info("stall %s: bank status check skipped (%s)", stall.public_id, exc)
-        return
+        await mark_check_attempt(stall.id)
     await session.refresh(stall)
 
 
 async def refresh_pending_bank_accounts() -> int:
-    """For the recovery loop: every stall in review. Stops at a pey rate limit."""
+    """For the recovery loop: up to LOOP_CHECKS_PER_PASS stalls in review not
+    checked for LOOP_CHECK_EVERY, oldest check first. Stops at a pey rate limit."""
     async with get_sessionmaker()() as session:
         ids = (
             await session.scalars(
                 select(Stall.id)
-                .where(Stall.bank_status.in_(BANK_IN_REVIEW), Stall.pey_bank_account_id.is_not(None))
-                .order_by(Stall.id)
+                .where(
+                    Stall.bank_status.in_(BANK_IN_REVIEW),
+                    Stall.pey_bank_account_id.is_not(None),
+                    (Stall.bank_checked_at.is_(None)) | (Stall.bank_checked_at < utc_now() - LOOP_CHECK_EVERY),
+                )
+                .order_by(Stall.bank_checked_at.asc().nulls_first(), Stall.id)
+                .limit(LOOP_CHECKS_PER_PASS)
             )
         ).all()
     checked = 0
@@ -264,6 +286,9 @@ async def refresh_pending_bank_accounts() -> int:
             break
         except pey_client.PeyError as exc:
             log.warning("bank status check: stall %s failed (%s)", stall_id, exc)
+            # Moves it to the back of the queue: a stall that keeps failing
+            # cannot hold one of the 20 places on every pass.
+            await mark_check_attempt(stall_id)
     return checked
 
 

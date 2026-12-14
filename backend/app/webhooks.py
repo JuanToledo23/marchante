@@ -21,7 +21,7 @@ from app.config import get_settings
 from app.db import get_sessionmaker
 from app.intake import payment_facts, record_payment
 from app.models import Stall, WebhookEvent, WebhookRejection
-from app.payload import parse_payment
+from app.payload import EVENT_TYPE_KEYS, find_value, parse_payment
 from app.privacy import clabe_digits, redact
 
 log = logging.getLogger(__name__)
@@ -97,17 +97,30 @@ async def pey_webhook(request: Request) -> JSONResponse:
         return _status("error", 500)
 
 
+BANK_ACCOUNT_ID_KEY = "bankAccountId"
+
+
+def _bank_account_id(body: dict[str, Any]) -> str:
+    """The account id at the top level or one level down ("" if none)."""
+    candidates = [body.get(BANK_ACCOUNT_ID_KEY)]
+    candidates += [v.get(BANK_ACCOUNT_ID_KEY) for v in body.values() if isinstance(v, dict)]
+    for value in candidates:
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value):
+            return str(value)[:64]
+    return ""
+
+
 def _bank_account_event(raw: bytes) -> str | None:
-    """The `bankAccountId` of a bank.account.updated event ("" if it has none),
-    or None for any other event."""
+    """The account id of a bank.account.updated event ("" if it has none), or
+    None for any other event. The event name is found under the same keys as for
+    payments (`payload.EVENT_TYPE_KEYS`)."""
     try:
         body = json.loads(raw)
     except ValueError:
         return None
-    if not isinstance(body, dict) or body.get("type") != BANK_ACCOUNT_EVENT:
+    if not isinstance(body, dict) or find_value(body, EVENT_TYPE_KEYS) != BANK_ACCOUNT_EVENT:
         return None
-    account_id = body.get("bankAccountId")
-    return str(account_id)[:64] if isinstance(account_id, (str, int)) and str(account_id) else ""
+    return _bank_account_id(body)
 
 
 async def _process_bank_account(
@@ -157,8 +170,16 @@ async def _process(
         body = None
 
     parsed = parse_payment(body) if body is not None else None
-    payload_redacted = redact(body, clabe_digits(parsed.clabe_raw) if parsed else "") if body is not None else None
     event_type = parsed.event_type if parsed else None
+    # Only the payment event's body is kept (redacted); any other event is stored
+    # as its type alone, since we cannot know what personal data it carries.
+    if body is None:
+        payload_redacted = None
+    elif event_type == QR_PAYMENT_EVENT:
+        assert parsed is not None
+        payload_redacted = redact(body, clabe_digits(parsed.clabe_raw))
+    else:
+        payload_redacted = {"type": event_type}
 
     published: dict[str, Any] | None = None
     stall_id: int | None = None

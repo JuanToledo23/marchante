@@ -104,11 +104,11 @@ async def pending_stall(client) -> str:
     return public_id
 
 
-async def stale_check(public_id: str) -> None:
+async def stale_check(public_id: str, minutes: int = 2) -> None:
     async with get_engine().begin() as conn:
         await conn.execute(
-            text("UPDATE stalls SET bank_checked_at = now() - interval '2 minutes' WHERE public_id = :p"),
-            {"p": public_id},
+            text("UPDATE stalls SET bank_checked_at = now() - make_interval(mins => :m) WHERE public_id = :p"),
+            {"p": public_id, "m": minutes},
         )
 
 
@@ -258,7 +258,8 @@ async def test_owner_page_and_recovery_loop_check_the_status(owner_a):
     await stale_check(public_id)
     assert (await owner_a.get(f"/api/mi-puesto/{public_id}")).json()["bank"]["status"] == "processing"
     assert get.call_count == 1
-    # The recovery loop checks stalls in review.
+    # The recovery loop checks stalls in review not checked for 10 minutes (ADR-43).
+    await stale_check(public_id, minutes=11)
     mock_status("ACTIVE")
     mock_qr()
     await reconcile.Reconciler(300).run_pass()
@@ -355,3 +356,95 @@ async def test_public_config_and_banks(client, monkeypatch):
     banks = (await client.get("/api/public/bancos")).json()
     assert banks["072"] == "Banorte" and banks["012"] == "BBVA"
 
+
+
+# --- Stage 10 hardening (ADR-43) ---------------------------------------------------
+
+
+@respx.mock
+async def test_recovery_loop_checks_at_most_20_oldest_and_skips_recent():
+    # 23 stalls in review: 22 last checked 1 to 22 hours ago, one 5 minutes ago.
+    async with get_engine().begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO stalls (public_id, caja_token, owner_token, name, bank_status, pey_bank_account_id, "
+                "bank_checked_at) SELECT 'pubL' || n, 'caja-l-' || n, 'owner-l-' || n, 'Puesto', 'pending', "
+                "'ACCL' || n, now() - make_interval(hours => n) FROM generate_series(1, 22) AS n"
+            )
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO stalls (public_id, caja_token, owner_token, name, bank_status, pey_bank_account_id, "
+                "bank_checked_at) VALUES ('pubRECENT', 'caja-r', 'owner-r', 'Puesto', 'pending', 'ACCRECENT', "
+                "now() - interval '5 minutes')"
+            )
+        )
+    asked: list[str] = []
+
+    def answer(request):
+        account_id = request.url.path.rsplit("/", 1)[1]
+        asked.append(account_id)
+        return httpx.Response(200, json={"id": account_id, "codiStatus": "PROCESSING"})
+
+    respx.get(url__startswith=f"{PEY}/bank-account/").mock(side_effect=answer)
+    assert await signup.refresh_pending_bank_accounts() == 20
+    # The oldest 20 (22 down to 3 hours); not the 1 and 2 hour ones, not the recent one.
+    assert sorted(asked) == sorted(f"ACCL{n}" for n in range(3, 23))
+    # Just checked: the next pass takes the two that were left.
+    asked.clear()
+    assert await signup.refresh_pending_bank_accounts() == 2
+    assert sorted(asked) == ["ACCL1", "ACCL2"]
+
+
+@respx.mock
+async def test_failed_owner_page_check_is_throttled_for_60_seconds(owner_a):
+    public_id = await pending_stall(owner_a)
+    await stale_check(public_id)
+    get = respx.get(f"{PEY}/bank-account/{ACCOUNT_ID}").mock(return_value=httpx.Response(429))
+    assert (await owner_a.get(f"/api/mi-puesto/{public_id}")).status_code == 200
+    assert (await owner_a.get(f"/api/mi-puesto/{public_id}")).status_code == 200
+    assert get.call_count == 1
+    get.mock(return_value=httpx.Response(500))
+    await stale_check(public_id)
+    await owner_a.get(f"/api/mi-puesto/{public_id}")
+    await owner_a.get(f"/api/mi-puesto/{public_id}")
+    assert get.call_count == 2
+    assert (await stall_row(public_id))["bank_status"] == "pending"
+
+
+@respx.mock
+async def test_bank_event_with_other_name_key_or_nested_id_and_no_body_stored(owner_a):
+    public_id = await pending_stall(owner_a)
+    get = mock_status("PROCESSING")
+    bodies = [
+        {"eventType": "bank.account.updated", "data": {"bankAccountId": ACCOUNT_ID, "clabe": CLABE}},
+        {"event_type": "bank.account.updated", "bankAccountId": ACCOUNT_ID, "name": "Guadalupe Pérez"},
+        # Any other event keeps its type only, never its body.
+        {"type": "codi.pn.payment_received", "data": {"payerName": "Guadalupe Pérez", "clabe": CLABE}},
+    ]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        statuses = []
+        for body in bodies:
+            raw, headers = signed(body)
+            statuses.append((await c.post("/webhooks/pey", content=raw, headers=headers)).json()["status"])
+    assert statuses == ["processed", "processed", "ignored_type"]
+    assert get.call_count == 2
+    assert (await stall_row(public_id))["bank_status"] == "processing"
+    async with get_engine().connect() as conn:
+        stored = (await conn.execute(text("SELECT payload_redacted FROM webhook_events ORDER BY id"))).scalars().all()
+    assert stored == [
+        {"type": "bank.account.updated", "bankAccountId": ACCOUNT_ID},
+        {"type": "bank.account.updated", "bankAccountId": ACCOUNT_ID},
+        {"type": "codi.pn.payment_received"},
+    ]
+
+
+@respx.mock
+async def test_pey_error_message_is_stored_redacted(owner_a):
+    public_id = await pending_stall(owner_a)
+    mock_status("ERROR", error=f"CLABE {CLABE} sin CoDi")
+    await stale_check(public_id)
+    await owner_a.get(f"/api/mi-puesto/{public_id}")
+    row = await stall_row(public_id)
+    assert row["bank_status"] == "error"
+    assert row["bank_error_message"] == "CLABE [redacted] sin CoDi"

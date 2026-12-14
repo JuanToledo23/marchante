@@ -18,6 +18,7 @@ from app.owner_auth import (
     ERR_SERVICE,
     ERR_TOO_MANY,
     check_limiter,
+    stored_ip,
 )
 from app.phones import mask, normalize_mx_phone
 from tests.helpers import count, make_stall
@@ -467,3 +468,42 @@ async def test_expired_session_is_401(https_client):
         await conn.execute(text("UPDATE owner_sessions SET expires_at = now() - interval '1 second'"))
     assert (await https_client.get("/api/mi-puesto/pubA0001")).status_code == 401
     assert (await https_client.get("/api/entrar/sesion")).status_code == 401
+
+
+# --- Stage 10 hardening (ADR-43) ---------------------------------------------------
+
+
+async def test_daily_sms_cap_stops_calling_the_provider(https_client, monkeypatch, caplog):
+    calls = []
+
+    class Spy(verifier_module.FakeVerifier):
+        async def start(self, phone_e164):
+            calls.append(phone_e164)
+
+    monkeypatch.setattr(verifier_module, "get_verifier", lambda: Spy(CODE))
+    monkeypatch.setattr(get_settings(), "sms_daily_cap", 2)
+    # Different numbers and addresses: only the global cap applies.
+    for n, phone in enumerate((PHONE_A, PHONE_B)):
+        headers = {**ORIGIN, "Fly-Client-IP": f"203.0.113.{n + 1}"}
+        assert (await https_client.post("/api/entrar/codigo", json={"phone": phone}, headers=headers)).status_code == 200
+    assert len(calls) == 2
+    headers = {**ORIGIN, "Fly-Client-IP": "203.0.113.3"}
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": "5511112222"}, headers=headers)
+    assert resp.status_code == 503 and resp.json()["detail"] == ERR_SERVICE
+    assert len(calls) == 2
+    assert "daily SMS cap" in caplog.text and "5511112222" not in caplog.text and "2222" not in caplog.text
+
+
+async def test_two_ipv6_in_one_64_share_the_address_limit(https_client):
+    for n in range(10):
+        headers = {**ORIGIN, "Fly-Client-IP": f"2001:db8:1:2::{n + 1:x}"}
+        resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=headers)
+        assert resp.status_code == 200
+    same_64 = {**ORIGIN, "Fly-Client-IP": "2001:db8:1:2:dead:beef:0:1"}
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=same_64)).status_code == 429
+    async with get_engine().connect() as conn:
+        assert set((await conn.execute(text("SELECT ip FROM login_code_requests"))).scalars()) == {"2001:db8:1:2::"}
+    # Another /64 has its own bucket; IPv4 addresses are still one bucket each.
+    other_64 = {**ORIGIN, "Fly-Client-IP": "2001:db8:1:3::1"}
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=other_64)).status_code == 200
+    assert stored_ip("203.0.113.9") == "203.0.113.9" != stored_ip("203.0.113.10")

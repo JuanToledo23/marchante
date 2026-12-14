@@ -56,6 +56,9 @@ RESEND_GAP = timedelta(seconds=60)
 # Rows older than the longest window are useless; they are deleted (privacy notice).
 REQUESTS_KEPT = timedelta(hours=24)
 IP_STORED_MAX = 64
+# IPv6 addresses are grouped by this prefix (one home or phone gets a whole /64).
+IPV6_GROUP_PREFIX = 64
+SMS_CAP_WINDOW = timedelta(hours=24)
 # Our own limit on code checks, on top of Twilio's.
 CHECKS_PER_PHONE = 5
 CHECKS_WINDOW_SECONDS = 15 * 60
@@ -230,12 +233,20 @@ async def _count_since(session: AsyncSession, column: Any, value: str, since: da
 
 
 def stored_ip(raw: str) -> str:
-    """The address as stored and rate limited: a valid IPv4/IPv6 address in its
-    normal form, else the literal "unknown"; never more than 64 characters."""
+    """The address as stored and rate limited: a valid IPv4 address in its normal
+    form, an IPv6 address reduced to its /64 network (one subscriber usually holds
+    a whole /64, so per-address limits would be trivial to dodge), else the
+    literal "unknown"; never more than 64 characters."""
     try:
-        return str(ipaddress.ip_address(raw.strip()))[:IP_STORED_MAX]
+        address = ipaddress.ip_address(raw.strip())
     except ValueError:
         return "unknown"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        network = ipaddress.IPv6Network((address, IPV6_GROUP_PREFIX), strict=False)
+        return str(network.network_address)[:IP_STORED_MAX]
+    return str(address)[:IP_STORED_MAX]
 
 
 def advisory_key(kind: str, value: str) -> int:
@@ -260,13 +271,27 @@ async def request_code(
     found = _verifier_or_503()
     ip = stored_ip(client_ip(request))
 
-    # One transaction from the limit reads to the insert, serialized per address
-    # then per phone (always in that order, so two requests cannot deadlock):
-    # concurrent requests cannot all read "under the limit" and all pass. The
-    # locks are released by the commit or rollback.
+    # One transaction from the limit reads to the insert, serialized globally (the
+    # daily cap), then per address, then per phone (always in that order, so two
+    # requests cannot deadlock): concurrent requests cannot all read "under the
+    # limit" and all pass. The locks are released by the commit or rollback.
+    await _lock(session, "sms-cap", "all")
     await _lock(session, "ip", ip)
     await _lock(session, "phone", phone)
     now = utc_now()  # after any wait for the locks
+
+    # Global daily cap (ADR-43). A row is written only for a request that passed
+    # every limit, right before the provider is called, so the rows of the last
+    # 24 hours are the sends (a send the provider then failed counts too).
+    sent_today = (
+        await session.scalar(
+            select(func.count()).select_from(LoginCodeRequest).where(LoginCodeRequest.created_at > now - SMS_CAP_WINDOW)
+        )
+    ) or 0
+    if sent_today >= get_settings().sms_daily_cap:
+        await session.rollback()
+        log.warning("login code refused: daily SMS cap of %d reached", get_settings().sms_daily_cap)
+        raise HTTPException(status_code=503, detail=ERR_SERVICE)
 
     # Per address, every attempt counts: it bounds how many numbers one address
     # can try. Any valid Mexican number gets a code (open signup, ADR-42), so

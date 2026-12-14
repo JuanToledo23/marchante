@@ -139,6 +139,10 @@ export function PrivacyView() {
           Guardamos el nombre del titular y los últimos 4 números de tu CLABE. La CLABE completa se la mandamos a
           pey para registrar tu cuenta y no la guardamos.
         </p>
+        <p>
+          El nombre del titular aparece en tu cartel y en tu página de cobro, para que quien te paga sepa a nombre de
+          quién va.
+        </p>
       </section>
 
       <section aria-labelledby="cambios">

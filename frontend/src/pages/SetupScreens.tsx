@@ -37,6 +37,7 @@ export const SETUP_TEXT = {
   bankTitle: "Tu cuenta para recibir",
   holderLabel: "Nombre del titular",
   holderHelp: "Como aparece en tu banco",
+  holderPublic: "Este nombre aparece en tu cartel y en tu página de cobro.",
   clabeLabel: "CLABE",
   clabeHelp: "18 números",
   whereLink: "¿Dónde encuentro mi CLABE?",
@@ -147,12 +148,15 @@ export function BankForm(props: {
             autoComplete="name"
             maxLength={120}
             value={values.holder}
-            aria-describedby="holder-help"
+            aria-describedby="holder-help holder-public"
             onChange={(e) => onChange({ ...values, holder: e.target.value })}
           />
         </label>
         <p id="holder-help" className="hint">
           {SETUP_TEXT.holderHelp}
+        </p>
+        <p id="holder-public" className="hint">
+          {SETUP_TEXT.holderPublic}
         </p>
         <label className="field">
           <span>{SETUP_TEXT.clabeLabel}</span>

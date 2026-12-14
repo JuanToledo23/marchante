@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # Local use and tests only, never in production: accept exactly this code and
     # send no SMS. Ignored when any Twilio value is set.
     login_fake_code: str = ""
+    # Most codes sent in any 24 hours, all numbers together (cost ceiling, ADR-43).
+    # At the cap "Mandarme el código" answers 503 without calling the provider.
+    sms_daily_cap: int = 200
     # SPEC 10: the "Ayuda" button's WhatsApp number, digits only (e.g. 52XXXXXXXXXX).
     # Empty hides the button. Public on purpose (GET /api/public/config).
     support_whatsapp_e164: str = ""
