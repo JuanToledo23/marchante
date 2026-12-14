@@ -18,6 +18,7 @@ Error texts are final Spanish copy: the page shows `detail` as it comes.
 """
 
 import hashlib
+import ipaddress
 import logging
 import secrets
 import time
@@ -29,7 +30,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import verifier as verifier_module
@@ -51,6 +52,9 @@ SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
 PHONE_LIMITS = ((timedelta(minutes=15), 3), (timedelta(hours=24), 6))
 IP_LIMIT = (timedelta(hours=1), 10)
 RESEND_GAP = timedelta(seconds=60)
+# Rows older than the longest window are useless; they are deleted (privacy notice).
+REQUESTS_KEPT = timedelta(hours=24)
+IP_STORED_MAX = 64
 # Our own limit on code checks, on top of Twilio's.
 CHECKS_PER_PHONE = 5
 CHECKS_WINDOW_SECONDS = 15 * 60
@@ -223,19 +227,50 @@ async def _count_since(session: AsyncSession, column: Any, value: str, since: da
     ) or 0
 
 
+def stored_ip(raw: str) -> str:
+    """The address as stored and rate limited: a valid IPv4/IPv6 address in its
+    normal form, else the literal "unknown"; never more than 64 characters."""
+    try:
+        return str(ipaddress.ip_address(raw.strip()))[:IP_STORED_MAX]
+    except ValueError:
+        return "unknown"
+
+
+def advisory_key(kind: str, value: str) -> int:
+    """A stable signed 64-bit key for pg_advisory_xact_lock (Python's hash() is
+    not stable across processes)."""
+    return int.from_bytes(hashlib.sha256(f"entrar:{kind}:{value}".encode()).digest()[:8], "big", signed=True)
+
+
+async def _lock(session: AsyncSession, kind: str, value: str) -> None:
+    await session.execute(select(func.pg_advisory_xact_lock(advisory_key(kind, value))))
+
+
 @router.post("/codigo", dependencies=[Depends(require_same_origin)])
 async def request_code(
     payload: CodeRequest, request: Request, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
+    now = utc_now()
+    await session.execute(delete(LoginCodeRequest).where(LoginCodeRequest.created_at < now - REQUESTS_KEPT))
+    await session.commit()
+
     phone = _phone_or_422(payload.phone)
     found = _verifier_or_503()
-    ip = client_ip(request)
-    now = utc_now()
+    ip = stored_ip(client_ip(request))
+
+    # One transaction from the limit reads to the insert, serialized per address
+    # then per phone (always in that order, so two requests cannot deadlock):
+    # concurrent requests cannot all read "under the limit" and all pass. The
+    # locks are released by the commit or rollback.
+    await _lock(session, "ip", ip)
+    await _lock(session, "phone", phone)
+    now = utc_now()  # after any wait for the locks
 
     # Per address, every attempt counts (registered or not): it bounds how many
     # numbers one address can try.
     window, limit = IP_LIMIT
     if await _count_since(session, LoginCodeRequest.ip, ip, now - window) >= limit:
+        await session.rollback()
         raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
 
     if await registered_owner(session, phone) is None:
@@ -248,12 +283,15 @@ async def request_code(
         select(func.max(LoginCodeRequest.created_at)).where(LoginCodeRequest.phone_e164 == phone)
     )
     if last is not None and now - last < RESEND_GAP:
+        await session.rollback()
         raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
     for window, limit in PHONE_LIMITS:
         if await _count_since(session, LoginCodeRequest.phone_e164, phone, now - window) >= limit:
+            await session.rollback()
             raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
 
-    # Recorded before the provider is called: a failed send still counts.
+    # Recorded before the provider is called: a failed send still counts. The
+    # commit ends the locked transaction; only then is the verifier called.
     session.add(LoginCodeRequest(phone_e164=phone, ip=ip, created_at=now))
     await session.commit()
     try:

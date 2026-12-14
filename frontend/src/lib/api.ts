@@ -164,6 +164,11 @@ export const api = {
       method: "DELETE",
       headers: { "X-Admin-Token": adminToken },
     }),
+  revokeOwnerSessions: (adminToken: string, publicId: string) =>
+    request<{ revoked: number }>(`/api/admin/stalls/${encodeURIComponent(publicId)}/owner-sessions/revoke`, {
+      method: "POST",
+      headers: { "X-Admin-Token": adminToken },
+    }),
   createStall: (adminToken: string, name: string, accountHolderName: string) =>
     request<AdminStall>("/api/admin/stalls", {
       method: "POST",

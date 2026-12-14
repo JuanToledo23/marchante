@@ -134,6 +134,7 @@ export function PrivacyView() {
           por mensaje (SMS) a través de <strong>Twilio</strong>, un servicio de mensajes. Twilio recibe tu número solo
           para mandarte ese código.
         </p>
+        <p>Si alguien escribe un número para pedir un código, lo guardamos hasta 24 horas para evitar abusos.</p>
       </section>
 
       <section aria-labelledby="cambios">

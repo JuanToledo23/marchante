@@ -5,9 +5,11 @@ Two implementations behind one small interface:
 - `TwilioVerifier`: Twilio Verify's REST API v2, called with httpx (the client
   already used for pey), no SDK. Used when TWILIO_ACCOUNT_SID,
   TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID are all set.
-- `FakeVerifier`: local use and tests. Used only when LOGIN_FAKE_CODE is set
-  and the Twilio variables are not. It sends nothing and accepts exactly that
-  code. Never set in production.
+- `FakeVerifier`: local use and tests. It sends nothing and accepts exactly
+  LOGIN_FAKE_CODE. Allowed only when every check in `fake_refusal` passes: no
+  TWILIO_* value, a code of exactly 6 ASCII digits, no FLY_APP_NAME (Fly sets
+  it on every machine) and an APP_BASE_URL that is not https. Anything else
+  gives no verifier and one error line naming why.
 
 With neither, `get_verifier()` is None and the login endpoints answer 503; the
 rest of the app is unaffected. No phone number or code is ever logged whole.
@@ -16,6 +18,8 @@ rest of the app is unaffected. No phone number or code is ever logged whole.
 import enum
 import hmac
 import logging
+import os
+import re
 from typing import Protocol
 
 import httpx
@@ -108,11 +112,35 @@ def _error_code(response: httpx.Response) -> str:
         return "no error code"
 
 
+FAKE_CODE_FORMAT = re.compile(r"[0-9]{6}")
+
+
+def fake_refusal(fake_code: str, twilio: tuple[str, ...], app_base_url: str) -> str | None:
+    """Why the fake verifier must not run here, or None when it may.
+
+    The fake accepts a fixed code, so it must never answer in production: any
+    sign of a real deployment refuses it. The message never contains the code.
+    """
+    if any(twilio):
+        return "a TWILIO_* value is set"
+    if not FAKE_CODE_FORMAT.fullmatch(fake_code):
+        return "LOGIN_FAKE_CODE is not exactly 6 digits"
+    if os.environ.get("FLY_APP_NAME"):
+        return "FLY_APP_NAME is set (running on Fly)"
+    if app_base_url.strip().lower().startswith("https://"):
+        return "APP_BASE_URL is https"
+    return None
+
+
 def get_verifier() -> Verifier | None:
     settings = get_settings()
     twilio = (settings.twilio_account_sid, settings.twilio_auth_token, settings.twilio_verify_service_sid)
     if all(twilio):
         return TwilioVerifier(*twilio)
-    if settings.login_fake_code and not any(twilio):
-        return FakeVerifier(settings.login_fake_code)
-    return None
+    if not settings.login_fake_code:
+        return None
+    reason = fake_refusal(settings.login_fake_code, twilio, settings.app_base_url)
+    if reason is not None:
+        log.error("fake login verifier refused: %s; login answers 503", reason)
+        return None
+    return FakeVerifier(settings.login_fake_code)

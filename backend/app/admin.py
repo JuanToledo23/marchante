@@ -1,4 +1,5 @@
-"""Admin API: create and list stalls, renew an owner link, link an owner's phone.
+"""Admin API: create and list stalls, renew an owner link, link an owner's phone,
+cut off an owner's sessions.
 
 Protected by the X-Admin-Token header.
 """
@@ -7,17 +8,18 @@ import logging
 import re
 import secrets
 import unicodedata
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
-from app.models import Device, Owner, Stall, stall_numref_seq
+from app.models import Device, Owner, OwnerSession, Stall, stall_numref_seq
 from app.phones import mask, national, normalize_mx_phone
 from app.security import admin_limiter, tokens_match
 from app.serializers import iso
@@ -228,17 +230,50 @@ async def link_owner_phone(
     return stall_out(stall, phone)
 
 
+async def revoke_owner_sessions(session: AsyncSession, owner_id: int) -> int:
+    """Revoke every live session of this owner (all their phones); the count."""
+    result = await session.execute(
+        update(OwnerSession)
+        .where(OwnerSession.owner_id == owner_id, OwnerSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    return result.rowcount or 0
+
+
 @router.delete("/stalls/{public_id}/owner-phone", dependencies=[Depends(require_admin)])
 async def unlink_owner_phone(
     public_id: str, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    """"Quitar celular": unlink the stall; its owner link works again. The owner
-    row and its sessions stay, but no longer reach this stall."""
+    """"Quitar celular": unlink the stall and give it a new owner link, which
+    works again; any link handed out before stays dead. Every session of the
+    owner it had is revoked, on all their phones and all their stalls."""
+    stall = await session.scalar(select(Stall).where(Stall.public_id == public_id).with_for_update())
+    if stall is None:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    revoked = await revoke_owner_sessions(session, stall.owner_id) if stall.owner_id is not None else 0
+    stall.owner_id = None
+    stall.owner_token = new_owner_token()
+    await session.commit()
+    await session.refresh(stall)
+    log.info("stall %s unlinked from its owner phone; %d sessions revoked", stall.public_id, revoked)
+    return stall_out(stall)
+
+
+NO_OWNER = "Este puesto no tiene celular del dueño."
+
+
+@router.post("/stalls/{public_id}/owner-sessions/revoke", dependencies=[Depends(require_admin)])
+async def revoke_stall_owner_sessions(
+    public_id: str, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    """"Cerrar sesión en todos sus celulares" (lost phone): revoke every session
+    of this stall's owner. The phone stays linked; the owner logs in again."""
     stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
     if stall is None:
         raise HTTPException(status_code=404, detail="Puesto no encontrado")
-    stall.owner_id = None
+    if stall.owner_id is None:
+        raise HTTPException(status_code=409, detail=NO_OWNER)
+    revoked = await revoke_owner_sessions(session, stall.owner_id)
     await session.commit()
-    await session.refresh(stall)
-    log.info("stall %s unlinked from its owner phone", stall.public_id)
-    return stall_out(stall)
+    log.info("stall %s: %d owner sessions revoked by admin", stall.public_id, revoked)
+    return {"revoked": revoked}

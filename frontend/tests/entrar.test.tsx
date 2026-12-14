@@ -10,6 +10,8 @@ import {
 } from "../src/lib/entrar";
 import { CodeStep, PhoneStep, StallPicker } from "../src/pages/EntrarPage";
 import { MovedScreen } from "../src/pages/OwnerPage";
+import { OwnerPhone } from "../src/pages/AdminPage";
+import type { AdminStall } from "../src/lib/api";
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -130,5 +132,15 @@ describe("after logging in", () => {
     const html = renderToStaticMarkup(<MovedScreen />);
     expect(text(html)).toContain("Este puesto ahora se abre con tu celular.");
     expect(html).toMatch(/<a class="primary button-link" href="\/entrar">Entrar con mi celular<\/a>/);
+  });
+});
+
+describe("/admin: cut off an owner's sessions", () => {
+  it("offers \"Cerrar sesión en todos sus celulares\" only when the stall has an owner phone", () => {
+    const stall = { public_id: "pubA0001", name: "Puesto", owner_phone: "5512345678", is_demo: false } as AdminStall;
+    const render = (s: AdminStall) =>
+      text(renderToStaticMarkup(<OwnerPhone token="t" stall={s} onChanged={noop} onError={noop} />));
+    expect(render(stall)).toContain("Cerrar sesión en todos sus celulares");
+    expect(render({ ...stall, owner_phone: null })).not.toContain("Cerrar sesión en todos sus celulares");
   });
 });

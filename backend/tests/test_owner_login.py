@@ -23,7 +23,10 @@ from app.owner_auth import (
 from app.phones import mask, normalize_mx_phone
 from tests.helpers import count, make_stall
 
-ORIGIN = {"Origin": "https://marchante.test"}
+# The fake verifier refuses an https APP_BASE_URL (production), so these tests
+# run with an http one; the client itself still talks https (Secure cookies).
+BASE_URL = "http://marchante.test"
+ORIGIN = {"Origin": BASE_URL}
 ADMIN = {"X-Admin-Token": "test-admin-token"}
 CODE = "123456"
 PHONE_A = "5512345678"
@@ -34,6 +37,8 @@ PHONE_B = "3398765432"
 def fake_verifier(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "login_fake_code", CODE)
+    monkeypatch.setattr(settings, "app_base_url", BASE_URL)
+    monkeypatch.delenv("FLY_APP_NAME", raising=False)
     for name in ("twilio_account_sid", "twilio_auth_token", "twilio_verify_service_sid"):
         monkeypatch.setattr(settings, name, "")
     check_limiter.reset()
@@ -306,8 +311,10 @@ async def test_admin_link_and_unlink(https_client):
     unlinked = await https_client.delete("/api/admin/stalls/pubA0001/owner-phone", headers=ADMIN)
     assert unlinked.status_code == 200
     assert unlinked.json()["owner_phone"] is None
-    assert (await https_client.get("/api/owner/owner-a")).status_code == 200
-    assert (await https_client.get("/api/mi-puesto/pubA0001")).status_code == 404
+    # The owner link works again, under a new token (ADR-41).
+    assert (await https_client.get(f"/api/owner/{unlinked.json()['owner_path'].removeprefix('/dueno/')}")).status_code == 200
+    # Unlinking also revoked the owner's sessions (ADR-41), so no panel at all.
+    assert (await https_client.get("/api/mi-puesto/pubA0001")).status_code == 401
 
     bad = await link(https_client, "pubA0001", "12345")
     assert bad.status_code == 422
@@ -355,3 +362,98 @@ async def test_login_and_session_pages_are_private(https_client):
     assert manifest.status_code == 200
     assert manifest.json()["start_url"] == "/mi-puesto/pubA0001"
     assert "Pollería" not in manifest.text
+
+
+# --- Hardening (ADR-41) --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "setting, value, reason",
+    [
+        ("fly", "marchante", "FLY_APP_NAME is set"),
+        ("app_base_url", "https://marchante.fly.dev", "APP_BASE_URL is https"),
+        ("login_fake_code", "12345", "not exactly 6 digits"),
+        ("login_fake_code", "1234567", "not exactly 6 digits"),
+        ("login_fake_code", "١٢٣٤٥٦", "not exactly 6 digits"),
+        ("twilio_account_sid", "AC123", "TWILIO_"),
+    ],
+)
+async def test_fake_verifier_refused_outside_local(https_client, monkeypatch, caplog, setting, value, reason):
+    await two_owned_stalls(https_client)
+    if setting == "fly":
+        monkeypatch.setenv("FLY_APP_NAME", value)
+    else:
+        monkeypatch.setattr(get_settings(), setting, value)
+    assert verifier_module.get_verifier() is None
+    errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert len(errors) == 1 and reason in errors[0]
+    assert value not in errors[0] and CODE not in errors[0]
+    origin = {"Origin": get_settings().app_base_url}
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=origin)
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == ERR_SERVICE
+
+
+async def test_unlink_revokes_sessions_and_rotates_the_owner_link(https_client):
+    await two_owned_stalls(https_client)
+    await log_in(https_client, PHONE_A)
+    assert (await https_client.get("/api/mi-puesto/pubA0001")).status_code == 200
+    resp = await https_client.delete("/api/admin/stalls/pubA0001/owner-phone", headers=ADMIN)
+    assert resp.status_code == 200
+    new_path = resp.json()["owner_path"]
+    assert new_path != "/dueno/owner-a"
+    assert await count("owner_sessions", "revoked_at IS NULL") == 0
+    assert (await https_client.get("/api/entrar/sesion")).status_code == 401
+    # The link handed out before never comes back; the new one works.
+    assert (await https_client.get("/api/owner/owner-a")).status_code == 404
+    new_token = new_path.removeprefix("/dueno/")
+    assert (await https_client.get(f"/api/owner/{new_token}")).status_code == 200
+
+
+async def test_admin_revokes_all_owner_sessions(https_client):
+    await two_owned_stalls(https_client)
+    for _ in range(2):  # two phones
+        await log_in(https_client, PHONE_A)
+        await backdate_requests(61)
+    await log_in(https_client, PHONE_B)
+    path = "/api/admin/stalls/pubA0001/owner-sessions/revoke"
+    assert (await https_client.post(path)).status_code == 401
+    assert (await https_client.post(path, headers={"X-Admin-Token": "wrong"})).status_code == 401
+    assert await count("owner_sessions", "revoked_at IS NULL") == 3
+    resp = await https_client.post(path, headers=ADMIN)
+    assert resp.status_code == 200
+    assert resp.json() == {"revoked": 2}
+    # Only owner A's sessions; owner B's still works, and A's phone stays linked.
+    assert await count("owner_sessions", "revoked_at IS NULL") == 1
+    assert (await https_client.get("/api/entrar/sesion")).json()["stalls"][0]["public_id"] == "pubB0001"
+    assert (await https_client.get("/api/owner/owner-a")).status_code == 410
+    assert (await https_client.post("/api/admin/stalls/nope/owner-sessions/revoke", headers=ADMIN)).status_code == 404
+
+
+async def test_old_requests_are_deleted_on_request_code(https_client):
+    await two_owned_stalls(https_client)
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
+    await backdate_requests(24 * 3600 + 1)
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_B}, headers=ORIGIN)).status_code == 200
+    async with get_engine().connect() as conn:
+        phones = (await conn.execute(text("SELECT phone_e164 FROM login_code_requests"))).scalars().all()
+    assert phones == ["+523398765432"]
+
+
+@pytest.mark.parametrize("raw", ["not-an-ip", "1.2.3.4, 5.6.7.8", "x" * 200])
+async def test_invalid_client_ip_is_stored_as_unknown(https_client, raw):
+    resp = await https_client.post(
+        "/api/entrar/codigo", json={"phone": PHONE_A}, headers={**ORIGIN, "Fly-Client-IP": raw}
+    )
+    assert resp.status_code == 404
+    async with get_engine().connect() as conn:
+        assert (await conn.execute(text("SELECT ip FROM login_code_requests"))).scalar_one() == "unknown"
+
+
+async def test_expired_session_is_401(https_client):
+    await two_owned_stalls(https_client)
+    await log_in(https_client, PHONE_A)
+    async with get_engine().begin() as conn:
+        await conn.execute(text("UPDATE owner_sessions SET expires_at = now() - interval '1 second'"))
+    assert (await https_client.get("/api/mi-puesto/pubA0001")).status_code == 401
+    assert (await https_client.get("/api/entrar/sesion")).status_code == 401

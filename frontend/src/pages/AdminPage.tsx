@@ -302,10 +302,14 @@ function RenewOwnerLink(props: {
 
 /**
  * "Celular del dueño" (SPEC 09): with a phone, the owner logs in at /entrar and
- * the owner link stops opening the panel; "Quitar celular" makes it work again.
+ * the owner link stops opening the panel; "Quitar celular" makes it work again,
+ * under a new link, and closes the owner's sessions. "Cerrar sesión en todos sus
+ * celulares" is for a lost phone: the owner logs in again, the phone stays.
  * Never shown for the demo stall.
  */
-function OwnerPhone(props: {
+export const SESSIONS_REVOKED = "Listo. Tendrá que entrar otra vez con su celular.";
+
+export function OwnerPhone(props: {
   token: string;
   stall: AdminStall;
   onChanged: (stall: AdminStall) => void;
@@ -315,14 +319,31 @@ function OwnerPhone(props: {
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const inputId = `owner-phone-${stall.public_id}`;
 
   async function run(action: () => Promise<AdminStall>) {
     setBusy(true);
     setError(null);
+    setDone(null);
     try {
       props.onChanged(await action());
       setPhone("");
+    } catch (err) {
+      setError(errorText(err));
+      props.onError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeSessions() {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      await api.revokeOwnerSessions(props.token, stall.public_id);
+      setDone(SESSIONS_REVOKED);
     } catch (err) {
       setError(errorText(err));
       props.onError(err);
@@ -367,6 +388,16 @@ function OwnerPhone(props: {
         >
           Quitar celular
         </button>
+      )}
+      {stall.owner_phone && (
+        <button type="button" className="link-button" disabled={busy} onClick={() => void revokeSessions()}>
+          Cerrar sesión en todos sus celulares
+        </button>
+      )}
+      {done && (
+        <p className="notice ok" role="status">
+          {done}
+        </p>
       )}
       {error && <p className="notice error">{error}</p>}
     </form>
