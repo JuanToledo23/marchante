@@ -11,12 +11,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.banks import bank_name_for, normalize_bank_code
-from app.models import Payment, PayerStallStats, Stall
+from app.models import AmountCharge, Payment, PayerStallStats, Stall
 from app.payload import ParsedPayment
 from app.privacy import clabe_digits, payer_fingerprint, scrub_clabe
 from app.serializers import payment_event
@@ -61,6 +61,42 @@ def payment_facts(parsed: ParsedPayment, pepper: str) -> PaymentFacts | None:
         payer_fingerprint=payer_fingerprint(clabe, pepper),
         paid_at=parsed.paid_at,
     )
+
+
+async def match_stall(session: AsyncSession, parsed: ParsedPayment) -> tuple[Stall | None, int | None]:
+    """The stall a payment belongs to, and the amount charge whose QR was paid.
+
+    1. The QR id is the stall's fixed QR, or
+    2. the QR of one of its amount charges (SPEC 12), or
+    3. the stall's public id in the metadata we sent when creating the QR (and,
+       for an amount charge, its local id, accepted only if it is that stall's).
+    """
+    if parsed.qr_id:
+        stall = await session.scalar(select(Stall).where(Stall.pey_qr_id == parsed.qr_id))
+        if stall is not None:
+            return stall, None
+        row = (
+            await session.execute(
+                select(Stall, AmountCharge.id)
+                .join(AmountCharge, AmountCharge.stall_id == Stall.id)
+                .where(AmountCharge.pey_qr_id == parsed.qr_id)
+            )
+        ).first()
+        if row is not None:
+            return row[0], row[1]
+    if not parsed.stall_public_id:
+        return None, None
+    stall = await session.scalar(select(Stall).where(Stall.public_id == parsed.stall_public_id))
+    if stall is None:
+        return None, None
+    charge_id = None
+    if parsed.amount_charge_ref and parsed.amount_charge_ref.isdigit():
+        charge_id = await session.scalar(
+            select(AmountCharge.id).where(
+                AmountCharge.id == int(parsed.amount_charge_ref), AmountCharge.stall_id == stall.id
+            )
+        )
+    return stall, charge_id
 
 
 @dataclass(frozen=True)
@@ -134,8 +170,15 @@ async def record_payment(
     source: str,
     received_at: datetime,
     webhook_event_id: int | None = None,
+    amount_charge_id: int | None = None,
 ) -> dict[str, Any] | None:
     """Insert the payment and count it, inside the caller's open transaction.
+
+    A payment to an amount charge's QR (SPEC 12) is an ordinary payment of the
+    stall: same insert, same pilón counting. It also adds one to the charge's
+    `payments_count`, whatever the charge's state (cancelled or expired on the
+    Caja, or paid before): a payment is never dropped. From the second payment
+    on, the event says so (`amount_charge_repeat`).
 
     Returns the live event to publish AFTER the caller commits, or None when the
     pey transaction id already exists (nothing is changed in that case). The
@@ -156,12 +199,26 @@ async def record_payment(
             paid_at=facts.paid_at,
             received_at=received_at,
             source=source,
+            amount_charge_id=amount_charge_id,
         )
         .on_conflict_do_nothing(index_elements=[Payment.pey_transaction_id])
         .returning(Payment.id)
     )
     if payment_id is None:
         return None
+
+    repeat = False
+    if amount_charge_id is not None:
+        paid_count = await session.scalar(
+            update(AmountCharge)
+            .where(AmountCharge.id == amount_charge_id)
+            .values(
+                payments_count=AmountCharge.payments_count + 1,
+                first_paid_at=func.coalesce(AmountCharge.first_paid_at, facts.paid_at or received_at),
+            )
+            .returning(AmountCharge.payments_count)
+        )
+        repeat = (paid_count or 0) > 1
 
     snapshot = await _count_for_pilon(
         session, stall, facts.payer_fingerprint, facts.amount_centavos, facts.paid_at or received_at
@@ -178,4 +235,4 @@ async def record_payment(
             .returning(*Payment.__table__.c)
         )
     ).one()
-    return payment_event(row, say_progress=stall.pilon_say_progress)
+    return payment_event(row, say_progress=stall.pilon_say_progress, amount_charge_repeat=repeat)

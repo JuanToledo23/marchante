@@ -26,6 +26,8 @@ BANK_CODE_KEYS = ("bankCode", "bank_code", "institutionCode")
 TRACKING_KEY_KEYS = ("trackingKey", "tracking_key", "claveRastreo")
 CLABE_KEYS = ("clabe", "payerClabe", "payer_clabe", "clabeOrdenante")
 STALL_ID_KEYS = ("stall_id",)
+# Sent in the metadata of an amount charge's QR (SPEC 12): its local id.
+AMOUNT_CHARGE_KEYS = ("amount_charge_id",)
 EVENT_TYPE_KEYS = ("type", "event_type", "eventType")
 
 # 999,999,999.99 pesos: the largest amount the Caja can say in words. Anything
@@ -113,6 +115,7 @@ class ParsedPayment:
     tracking_key: str | None
     clabe_raw: Any
     stall_public_id: str | None
+    amount_charge_ref: str | None = None
 
 
 def parse_payment(body: Any) -> ParsedPayment:
@@ -128,4 +131,5 @@ def parse_payment(body: Any) -> ParsedPayment:
         tracking_key=_as_text(find_value(body, TRACKING_KEY_KEYS), TRACKING_KEY_PARSE_MAX),
         clabe_raw=find_value(body, CLABE_KEYS),
         stall_public_id=_as_text(find_value(body, STALL_ID_KEYS), 32),
+        amount_charge_ref=_as_text(find_value(body, AMOUNT_CHARGE_KEYS), 20),
     )

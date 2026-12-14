@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import clabe as clabe_rules
 from app import pey_client
 from app.banks import is_codi_participant
-from app.admin import clean_stall_name, create_stall_qr, new_caja_token, new_owner_token, new_public_id, next_num_ref
+from app.admin import NoBankAccount, clean_stall_name, create_stall_qr, new_caja_token, new_owner_token, new_public_id, next_num_ref
 from app.db import get_sessionmaker, session_dep
 from app.models import (
     BANK_ACTIVE,
@@ -277,13 +277,16 @@ async def apply_bank_status(stall_id: int, account: pey_client.BankAccountStatus
         elif account.codi_status == "ACTIVE":
             if stall.pey_qr_id is None:
                 try:
+                    # Routed by the stall's own account (checked equal to
+                    # `account.id` above), never the default one.
                     qr = await create_stall_qr(
                         name=stall.name,
                         public_id=public_id,
                         num_ref=await next_num_ref(session),
-                        bank_account_id=account.id,
+                        bank_status=stall.bank_status,
+                        pey_bank_account_id=stall.pey_bank_account_id,
                     )
-                except pey_client.PeyError as exc:
+                except (pey_client.PeyError, NoBankAccount) as exc:
                     # Stays in review: the next trigger tries again.
                     log.warning("stall %s: account ACTIVE but QR creation failed: %s", public_id, exc)
                     return bank_status(stall)

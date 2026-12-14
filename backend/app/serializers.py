@@ -20,7 +20,9 @@ def age_reference_at(payment: Payment | Any) -> datetime | None:
     return payment.received_at
 
 
-def payment_event(payment: Payment | Any, *, say_progress: bool) -> dict[str, Any]:
+def payment_event(
+    payment: Payment | Any, *, say_progress: bool, amount_charge_repeat: bool = False
+) -> dict[str, Any]:
     """Public shape of a payment for Caja pages. Never includes payer data.
 
     `payment` is a Payment row (ORM object or a Core row with the same columns).
@@ -28,6 +30,10 @@ def payment_event(payment: Payment | Any, *, say_progress: bool) -> dict[str, An
     stall's current setting when the event is sent (SPEC 02 section 5.3).
     `age_reference_at` is what the page measures the age rule from, so it applies
     one rule without knowing where the payment came from.
+
+    `amount_charge_id` (SPEC 12): the Caja's amount charge whose QR was paid,
+    so the Caja that shows it says "Cobrado". `amount_charge_repeat` is true
+    on the live event of a second (or later) payment to the same QR.
     """
     return {
         "id": payment.id,
@@ -40,4 +46,6 @@ def payment_event(payment: Payment | Any, *, say_progress: bool) -> dict[str, An
         "pilon_every": payment.pilon_every,
         "pilon_reward": payment.pilon_reward,
         "say_progress": say_progress,
+        "amount_charge_id": getattr(payment, "amount_charge_id", None),
+        "amount_charge_repeat": amount_charge_repeat,
     }

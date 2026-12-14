@@ -249,9 +249,52 @@ class Payment(Base):
     booked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), Computed(BOOKED_AT_SQL, persisted=True), nullable=False
     )
+    # The amount charge whose QR was paid (SPEC 12, migration 0007); null for the
+    # stall's fixed QR. Only for the Caja's "Cobrado": the payment is ordinary.
+    amount_charge_id: Mapped[int | None] = mapped_column(ForeignKey("amount_charges.id"), nullable=True)
 
     __table_args__ = (
         CheckConstraint("source IN ('webhook', 'reconciliation')", name="ck_payments_source"),
+    )
+
+
+# Amount charges (SPEC 12 Part A): limits in centavos, the QR's life at pey and
+# on the Caja, and how many a stall may create per hour.
+AMOUNT_MIN_CENTAVOS = 100
+AMOUNT_MAX_CENTAVOS = 9_999_999
+AMOUNT_CHARGE_SECONDS = 600
+AMOUNT_CHARGES_PER_HOUR = 60
+
+
+class AmountCharge(Base):
+    """A QR for an exact amount, created from a Caja and shown on its screen.
+
+    pey has no cancel: `cancelled_at` is local only, and any payment to the QR
+    is recorded like every other payment (`payments_count` counts them all).
+    """
+
+    __tablename__ = "amount_charges"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    stall_id: Mapped[int] = mapped_column(ForeignKey("stalls.id"), nullable=False)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), nullable=False)
+    # Null only between the local insert and pey's answer.
+    pey_qr_id: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    amount_centavos: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    first_paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    payments_count: Mapped[int] = mapped_column(Integer, server_default="0", nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            f"amount_centavos BETWEEN {AMOUNT_MIN_CENTAVOS} AND {AMOUNT_MAX_CENTAVOS}",
+            name="ck_amount_charges_amount",
+        ),
+        CheckConstraint("payments_count >= 0", name="ck_amount_charges_payments_count"),
     )
 
 
@@ -273,6 +316,7 @@ class PayerStallStats(Base):
     __table_args__ = (PrimaryKeyConstraint("stall_id", "payer_fingerprint", name="pk_payer_stall_stats"),)
 
 
+Index("ix_amount_charges_stall_created", AmountCharge.stall_id, AmountCharge.created_at)
 Index("ix_login_code_requests_phone_created", LoginCodeRequest.phone_e164, LoginCodeRequest.created_at)
 Index("ix_login_code_requests_ip_created", LoginCodeRequest.ip, LoginCodeRequest.created_at)
 Index("ix_stalls_owner_id", Stall.owner_id)

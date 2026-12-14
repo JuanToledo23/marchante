@@ -16,7 +16,7 @@ import dataclasses
 import logging
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -26,7 +26,7 @@ from app.broadcaster import broadcaster
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.intake import payment_facts, record_payment
-from app.models import Payment, Stall
+from app.models import AmountCharge, Payment, Stall
 from app.signup import refresh_pending_bank_accounts
 from app.payload import parse_paid_at, parse_payment
 
@@ -43,6 +43,11 @@ MAX_BACKOFF_SECONDS = 3600.0
 # A later pass stops paging only at a page that is entirely known AND paid this
 # long before the previous complete read of the stall began (clock skew margin).
 COVERED_MARGIN_SECONDS = 600.0
+# Amount charges (SPEC 12): each one's QR is read on every pass until a pass
+# that began this long after the QR expired at pey has read it completely; after
+# that pey accepts nothing more on it. Charges older than the window are not
+# read again (after a restart, which forgets the done set, at most this window).
+AMOUNT_CHARGE_WINDOW = timedelta(hours=24)
 
 
 @dataclasses.dataclass
@@ -68,6 +73,10 @@ class Reconciler:
         self._covered_since: dict[int, float] = {}
         # Unusable items already reported, so each is logged once per process.
         self._skipped_ids: set[str] = set()
+        # Amount charges read completely after they expired at pey (SPEC 12).
+        self._charges_done: set[int] = set()
+        # Results of the last pass's amount charges, by charge id.
+        self.charge_results: dict[int, StallResult] = {}
 
     @property
     def enabled(self) -> bool:
@@ -175,6 +184,7 @@ class Reconciler:
                     log.info("payment recovery: stall %s recovered %d payment(s)", stall_id, result.recovered)
             else:
                 self._rate_limit_hits = 0
+                await self._reconcile_amount_charges(client, started_at)
 
         recovered = sum(r.recovered for r in results.values())
         failed = sum(1 for r in results.values() if r.failed)
@@ -188,8 +198,56 @@ class Reconciler:
         )
         return results
 
+    async def _reconcile_amount_charges(self, client: Any, started_at: float) -> None:
+        """The QRs of recent amount charges (SPEC 12), read like a stall's QR.
+        A payment found here is stored with its charge, exactly as the webhook
+        would have stored it. A pey rate limit ends the pass, as for stalls."""
+        self.charge_results = {}
+        since = datetime.now(UTC) - AMOUNT_CHARGE_WINDOW
+        async with get_sessionmaker()() as session:
+            charges = (
+                await session.execute(
+                    select(AmountCharge.id, AmountCharge.stall_id, AmountCharge.pey_qr_id, AmountCharge.expires_at)
+                    .where(AmountCharge.pey_qr_id.is_not(None), AmountCharge.created_at >= since)
+                    .order_by(AmountCharge.id)
+                )
+            ).all()
+        for charge_id, stall_id, qr_id, expires_at in charges:
+            if charge_id in self._charges_done:
+                continue
+            try:
+                result = await self._reconcile_stall(client, stall_id, qr_id, None, amount_charge_id=charge_id)
+            except pey_client.PeyRateLimited:
+                self._rate_limit_hits += 1
+                wait = self._backoff(self._rate_limit_hits)
+                self._rate_limited_until = self._clock() + wait
+                log.warning("payment recovery: pey rate limit reached; next attempt in %.0f s", wait)
+                self.charge_results[charge_id] = StallResult(failed=True)
+                return
+            except Exception as exc:
+                reason = str(exc) if isinstance(exc, pey_client.PeyError) else type(exc).__name__
+                log.warning("payment recovery: amount charge %s failed (%s)", charge_id, reason)
+                self.charge_results[charge_id] = StallResult(failed=True)
+                continue
+            self.charge_results[charge_id] = result
+            if started_at > expires_at.timestamp() + COVERED_MARGIN_SECONDS:
+                self._charges_done.add(charge_id)
+            if result.recovered:
+                log.info(
+                    "payment recovery: amount charge %s of stall %s recovered %d payment(s)",
+                    charge_id,
+                    stall_id,
+                    result.recovered,
+                )
+
     async def _reconcile_stall(
-        self, client: Any, stall_id: int, qr_id: str, covered_since: float | None
+        self,
+        client: Any,
+        stall_id: int,
+        qr_id: str,
+        covered_since: float | None,
+        *,
+        amount_charge_id: int | None = None,
     ) -> StallResult:
         """Read the stall's transactions page by page (pey lists newest first).
 
@@ -203,7 +261,7 @@ class Reconciler:
         next_token: str | None = None
         for _ in range(MAX_PAGES_PER_STALL):
             page = await pey_client.list_qr_transactions(client, qr_id, next_token)
-            new_on_page = await self._store_new(stall_id, page.items, result)
+            new_on_page = await self._store_new(stall_id, page.items, result, amount_charge_id)
             next_token = page.next_token
             if next_token is None:
                 return result
@@ -214,7 +272,13 @@ class Reconciler:
         log.warning("payment recovery: stall %s has more than %d pages; stopped", stall_id, MAX_PAGES_PER_STALL)
         return result
 
-    async def _store_new(self, stall_id: int, items: list[dict[str, Any]], result: StallResult) -> int:
+    async def _store_new(
+        self,
+        stall_id: int,
+        items: list[dict[str, Any]],
+        result: StallResult,
+        amount_charge_id: int | None = None,
+    ) -> int:
         """Insert the page's PAID transactions we do not have. Returns how many were new."""
         paid = [item for item in items if item.get("status") == "PAID"]
         ids = [str(item["id"]) for item in paid if isinstance(item.get("id"), (str, int)) and str(item["id"])]
@@ -252,7 +316,12 @@ class Reconciler:
                     if stall is None:  # deleted meanwhile
                         return new
                     event = await record_payment(
-                        session, stall, facts, source=SOURCE, received_at=datetime.now(UTC)
+                        session,
+                        stall,
+                        facts,
+                        source=SOURCE,
+                        received_at=datetime.now(UTC),
+                        amount_charge_id=amount_charge_id,
                     )
             if event is not None:  # None: the webhook won the race
                 broadcaster.publish(stall_id, event)

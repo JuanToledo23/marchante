@@ -249,3 +249,44 @@ async def test_0003_upgrade_on_stage_2_rows_then_downgrade():
         assert kept == 4
     finally:
         await migrate("upgrade", "head")
+
+
+async def test_0007_amount_charges_upgrade_and_downgrade():
+    """SPEC 12: 0007 adds the amount charges table and payments.amount_charge_id;
+    the downgrade removes both and keeps the payments as ordinary payments."""
+    try:
+        await migrate("downgrade", "0006")
+        async with get_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO stalls (id, public_id, caja_token, owner_token, name, pey_qr_id, qr_string) "
+                    "VALUES (1, 'pub7', 'caja-7', 'owner-7', 'Puesto', 'QR7', 's')"
+                )
+            )
+            await conn.execute(text("INSERT INTO devices (id, stall_id, number, token) VALUES (1, 1, 1, 'caja-7')"))
+        await migrate("upgrade", "0007")
+        assert "amount_charge_id" in await columns("payments")
+        assert {"id", "stall_id", "device_id", "pey_qr_id", "amount_centavos", "created_at", "expires_at",
+                "first_paid_at", "payments_count", "cancelled_at"} == await columns("amount_charges")
+        async with get_engine().begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO amount_charges (id, stall_id, device_id, pey_qr_id, amount_centavos, expires_at) "
+                    "VALUES (1, 1, 1, 'QRA', 8500, now())"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO payments (stall_id, pey_transaction_id, amount_centavos, payer_fingerprint, "
+                    "received_at, amount_charge_id) VALUES (1, 'TXA', 8500, 'fp', now(), 1)"
+                )
+            )
+        await migrate("downgrade", "0006")
+        assert "amount_charge_id" not in await columns("payments")
+        assert await columns("amount_charges") == set()
+        async with get_engine().connect() as conn:
+            assert (await conn.execute(text("SELECT count(*) FROM payments"))).scalar_one() == 1
+    finally:
+        await migrate("upgrade", "head")
+        async with get_engine().begin() as conn:
+            await conn.execute(text("TRUNCATE payments, devices, stalls RESTART IDENTITY CASCADE"))

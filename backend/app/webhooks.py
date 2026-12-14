@@ -19,7 +19,7 @@ from app import pey_client, signup
 from app.broadcaster import broadcaster
 from app.config import get_settings
 from app.db import get_sessionmaker
-from app.intake import payment_facts, record_payment
+from app.intake import match_stall, payment_facts, record_payment
 from app.models import Stall, WebhookEvent, WebhookRejection
 from app.payload import EVENT_TYPE_KEYS, find_value, parse_payment
 from app.privacy import clabe_digits, redact
@@ -225,19 +225,22 @@ async def _process(
         if facts is None:
             return await set_status("needs_review")
 
-        # 5. Match the stall.
-        stall = None
-        if parsed.qr_id:
-            stall = await session.scalar(select(Stall).where(Stall.pey_qr_id == parsed.qr_id))
-        if stall is None and parsed.stall_public_id:
-            stall = await session.scalar(select(Stall).where(Stall.public_id == parsed.stall_public_id))
+        # 5. Match the stall: its fixed QR, one of its amount charges' QRs
+        # (SPEC 12), or the stall id in the metadata.
+        stall, amount_charge_id = await match_stall(session, parsed)
         if stall is None:
             return await set_status("unmatched")
 
         # 6. Insert and count, idempotent on the pey transaction id (same path as
         # payment recovery).
         published = await record_payment(
-            session, stall, facts, source="webhook", received_at=received_at, webhook_event_id=event_id
+            session,
+            stall,
+            facts,
+            source="webhook",
+            received_at=received_at,
+            webhook_event_id=event_id,
+            amount_charge_id=amount_charge_id,
         )
         if published is None:
             return await set_status("duplicate")

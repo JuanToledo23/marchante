@@ -142,17 +142,52 @@ async def next_num_ref(session: AsyncSession) -> str:
     return num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
 
 
+class NoBankAccount(Exception):
+    """A self-registered stall without its pey bank account id: no QR may be made."""
+
+
+def qr_bank_account_id(*, bank_status: str | None, pey_bank_account_id: str | None) -> str | None:
+    """Where a stall's QR sends the money. The one place this is decided, for the
+    fixed QR and for amount charges (SPEC 10, SPEC 12):
+
+    - "legacy" (created before stage 10 or by the admin): None, so pey uses the
+      API key's default account, as always;
+    - any other status (self-registered): the stall's own registered account. If
+      it has none, NoBankAccount: never fall back to the default account.
+    """
+    if (bank_status or BANK_LEGACY) == BANK_LEGACY:
+        return None
+    if not pey_bank_account_id:
+        raise NoBankAccount
+    return pey_bank_account_id
+
+
 async def create_stall_qr(
-    *, name: str, public_id: str, num_ref: str, bank_account_id: str | None = None
+    *,
+    name: str,
+    public_id: str,
+    num_ref: str,
+    bank_status: str | None,
+    pey_bank_account_id: str | None,
+    amount_centavos: int = 0,
+    expiration_seconds: int = 0,
+    extra_metadata: dict[str, str] | None = None,
 ) -> pey_client.CreatedQr:
-    """The stall's reusable, open-amount, non-expiring QR. With `bank_account_id`,
-    its payments go to that registered account (SPEC 10); without, to the API
-    key's default account (legacy and admin-created stalls)."""
+    """A QR for the stall, routed by `qr_bank_account_id`. By default the stall's
+    reusable, open-amount, non-expiring QR; with an amount and an expiration, an
+    amount charge's QR (SPEC 12), with the same concept and metadata plus
+    `extra_metadata`. Raises NoBankAccount before calling pey."""
+    bank_account_id = qr_bank_account_id(bank_status=bank_status, pey_bank_account_id=pey_bank_account_id)
+    # The fixed QR's call is unchanged: amount and expiration only when set.
+    exact: dict[str, int] = {}
+    if amount_centavos:
+        exact = {"amount_centavos": amount_centavos, "expiration_seconds": expiration_seconds}
     return await pey_client.create_codi_qr(
         concept=concept_for(name),
         num_ref=num_ref,
-        metadata={"stall_id": public_id},
+        metadata={"stall_id": public_id, **(extra_metadata or {})},
         bank_account_id=bank_account_id,
+        **exact,
     )
 
 
@@ -179,7 +214,9 @@ async def create_stall(
 
     # 1. Create the QR first; persist nothing unless pey succeeds.
     try:
-        qr = await create_stall_qr(name=name, public_id=public_id, num_ref=num_ref)
+        qr = await create_stall_qr(
+            name=name, public_id=public_id, num_ref=num_ref, bank_status=BANK_LEGACY, pey_bank_account_id=None
+        )
     except pey_client.PeyError as exc:
         log.warning("pey QR creation failed: %s", exc)
         raise HTTPException(

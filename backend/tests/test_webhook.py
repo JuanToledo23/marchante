@@ -73,7 +73,11 @@ async def test_valid_signature_creates_payment_and_publishes(client, stall_id, l
         "pilon_every",
         "pilon_reward",
         "say_progress",
+        # SPEC 12: which amount charge was paid (none here), never payer data.
+        "amount_charge_id",
+        "amount_charge_repeat",
     }
+    assert event["amount_charge_id"] is None and event["amount_charge_repeat"] is False
     assert await count("payments") == 1
     assert await event_status("msg_valid") == "processed"
     assert listener.empty()

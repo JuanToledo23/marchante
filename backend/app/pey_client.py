@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote
 
@@ -23,20 +24,31 @@ class CreatedQr:
     qr_string: str
 
 
+def pesos(centavos: int) -> int | float:
+    """pey takes `amount` in pesos as a JSON number: 8500 -> 85, 8550 -> 85.5."""
+    whole, cents = divmod(centavos, 100)
+    return whole if cents == 0 else float(Decimal(centavos) / 100)
+
+
 async def create_codi_qr(
     *,
     concept: str,
     num_ref: str,
     metadata: dict[str, str],
     bank_account_id: str | None = None,
+    amount_centavos: int = 0,
+    expiration_seconds: int = 0,
 ) -> CreatedQr:
-    """POST /codi/qr for a reusable, open-amount, non-expiring QR."""
+    """POST /codi/qr. By default a reusable, open-amount, non-expiring QR (the
+    stall's fixed QR); with `amount_centavos` and `expiration_seconds`, a QR for
+    that exact amount that pey stops accepting after that many seconds (SPEC 12).
+    pey requires an expiration of 0 or at least 360 seconds."""
     settings = get_settings()
     if not settings.pey_api_key:
         raise PeyError("PEY_API_KEY is not configured")
     body: dict[str, Any] = {
-        "amount": 0,
-        "expiration": 0,
+        "amount": pesos(amount_centavos),
+        "expiration": expiration_seconds,
         "concept": concept,
         "numRef": num_ref,
         "metadata": metadata,
