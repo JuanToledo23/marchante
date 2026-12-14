@@ -20,7 +20,7 @@ export type InviteKind = "android" | "ios" | null;
 
 /** Pages that invite: only the private pages (SPEC 06 section 4.2). */
 export function isPrivatePage(pathname: string): boolean {
-  return /^\/(caja|dueno)\/[^/]+/.test(pathname);
+  return /^\/(caja|dueno|mi-puesto)\/[^/]+/.test(pathname);
 }
 
 export function isIos(nav: { userAgent: string; platform?: string; maxTouchPoints?: number }): boolean {

@@ -1,7 +1,8 @@
 /**
  * Marchante's service worker (SPEC 06 section 5): hand-written, no library.
- * Registered only from /caja/{token} (scope /caja/) and /dueno/{token} (scope
- * /dueno/), so it never controls /admin or a public page. Built into
+ * Registered only from /caja/{token} (scope /caja/), /dueno/{token} (scope
+ * /dueno/) and /mi-puesto/{id} (scope /mi-puesto/), so it never controls
+ * /admin, /entrar or a public page. Built into
  * dist/sw.js by the plugin in vite.config.ts, which fills in the build id and
  * the list of hashed files.
  *

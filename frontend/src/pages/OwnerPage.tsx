@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
 import Wordmark from "../components/Wordmark";
-import { ApiError, api } from "../lib/api";
+import { ApiError, api, ownerApiBase } from "../lib/api";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
@@ -27,32 +27,47 @@ type Load =
   | { state: "loading" }
   | { state: "ready"; name: string; initial: PilonSettings }
   | { state: "error"; message: string }
-  | { state: "notFound" };
+  | { state: "notFound" }
+  /** The owner link of a stall that now opens with the owner's phone (SPEC 09). */
+  | { state: "moved" };
 
 /**
- * The owner's door: /dueno/{owner_token}. Three sections, switched by large
- * buttons fixed at the bottom: Ventas (the default, SPEC 03), Pilón (the rule,
- * SPEC 02 section 5.6) and Celulares (the stall's Caja links, SPEC 06). The
- * section and the period live in the URL hash, so a reload stays in place. No
- * text input anywhere.
+ * The owner's door. Two ways in, one page (SPEC 09):
+ * - `/dueno/{owner_token}`: the owner link, for a stall without an owner phone.
+ *   Once the stall has one, the link shows "ahora con tu celular", or goes
+ *   straight to the panel when this phone is already logged in.
+ * - `/mi-puesto/{public_id}`: the owner's session (`session`). Without one, it
+ *   goes to /entrar. At the bottom, "Cerrar sesión en este celular".
+ *
+ * Three sections, switched by large buttons fixed at the bottom: Ventas (the
+ * default, SPEC 03), Pilón (the rule, SPEC 02 section 5.6) and Celulares (the
+ * stall's Caja links, SPEC 06). The section and the period live in the URL
+ * hash, so a reload stays in place.
  */
-export default function OwnerPage() {
-  const { token = "" } = useParams();
+export default function OwnerPage({ session = false }: { session?: boolean }) {
+  const { token = "", publicId = "" } = useParams();
+  const navigate = useNavigate();
+  const apiBase = session ? ownerApiBase.session(publicId) : ownerApiBase.token(token);
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const fetchStall = useCallback(() => {
     setLoad({ state: "loading" });
     api
-      .ownerStall(token)
+      .ownerStall(apiBase)
       .then((stall) => {
         setLoad({ state: "ready", name: stall.name, initial: stall.pilon });
         document.title = `${stall.name} · Marchante`;
       })
       .catch((err) => {
-        if (err instanceof ApiError && err.status === 404) setLoad({ state: "notFound" });
+        if (err instanceof ApiError && err.status === 401 && session) navigate("/entrar", { replace: true });
+        else if (err instanceof ApiError && err.status === 410) {
+          const movedTo = (err.detail as { moved_to?: unknown } | undefined)?.moved_to;
+          if (typeof movedTo === "string" && movedTo.startsWith("/mi-puesto/")) navigate(movedTo, { replace: true });
+          else setLoad({ state: "moved" });
+        } else if (err instanceof ApiError && err.status === 404) setLoad({ state: "notFound" });
         else setLoad({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar tu puesto." });
       });
-  }, [token]);
+  }, [apiBase, session, navigate]);
 
   useEffect(() => {
     document.title = "Tu puesto · Marchante";
@@ -61,9 +76,10 @@ export default function OwnerPage() {
   }, [fetchStall]);
 
   // Opens without internet once installed (SPEC 06 section 5).
-  useEffect(() => registerServiceWorker("/dueno/"), []);
+  useEffect(() => registerServiceWorker(session ? "/mi-puesto/" : "/dueno/"), [session]);
 
   if (load.state === "notFound") return <NotFound />;
+  if (load.state === "moved") return <MovedScreen />;
   if (load.state === "loading") {
     return (
       <main className="screen center">
@@ -85,7 +101,36 @@ export default function OwnerPage() {
       </main>
     );
   }
-  return <OwnerScreen token={token} name={load.name} initial={load.initial} />;
+  return (
+    <OwnerScreen
+      apiBase={apiBase}
+      name={load.name}
+      initial={load.initial}
+      onLogout={session ? () => void logout(navigate) : undefined}
+    />
+  );
+}
+
+async function logout(navigate: (path: string, options?: { replace?: boolean }) => void) {
+  try {
+    await api.logout();
+  } catch {
+    /* the cookie may already be gone; /entrar checks again */
+  }
+  navigate("/entrar", { replace: true });
+}
+
+/** The owner link of a stall that now opens with the owner's phone (SPEC 09). */
+export function MovedScreen() {
+  return (
+    <main className="screen center">
+      <Wordmark className="wordmark-small" />
+      <p className="moved-text">Este puesto ahora se abre con tu celular.</p>
+      <a className="primary button-link" href="/entrar">
+        Entrar con mi celular
+      </a>
+    </main>
+  );
 }
 
 function useOwnerView(): [OwnerView, (view: OwnerView) => void] {
@@ -103,7 +148,8 @@ function useOwnerView(): [OwnerView, (view: OwnerView) => void] {
   return [view, setView];
 }
 
-function OwnerScreen({ token, name, initial }: { token: string; name: string; initial: PilonSettings }) {
+function OwnerScreen(props: { apiBase: string; name: string; initial: PilonSettings; onLogout?: () => void }) {
+  const { apiBase, name, initial, onLogout } = props;
   const [view, setView] = useOwnerView();
   const show = (section: OwnerView["section"]) => {
     setView({ ...view, section });
@@ -124,7 +170,7 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
       {/* Both stay mounted, so each keeps its state while the other is shown. */}
       <div className="owner-section-wrap" hidden={view.section !== "ventas"}>
         <SalesSection
-          token={token}
+          apiBase={apiBase}
           stallName={name}
           period={view.period}
           onPeriod={(period) => setView({ ...view, period })}
@@ -132,11 +178,19 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
         />
       </div>
       <div className="owner-section-wrap" hidden={view.section !== "pilon"}>
-        <PilonSection token={token} initial={initial} />
+        <PilonSection apiBase={apiBase} initial={initial} />
       </div>
       <div className="owner-section-wrap" hidden={view.section !== "celulares"}>
-        <CelularesSection token={token} stallName={name} active={view.section === "celulares"} />
+        <CelularesSection apiBase={apiBase} stallName={name} active={view.section === "celulares"} />
       </div>
+
+      {onLogout && (
+        <div className="owner-logout">
+          <button type="button" className="link-button" onClick={onLogout}>
+            Cerrar sesión en este celular
+          </button>
+        </div>
+      )}
 
       <nav className="owner-nav" aria-label="Secciones">
         <div className="owner-nav-inner">
@@ -170,7 +224,7 @@ function OwnerScreen({ token, name, initial }: { token: string; name: string; in
   );
 }
 
-function PilonSection({ token, initial }: { token: string; initial: PilonSettings }) {
+function PilonSection({ apiBase, initial }: { apiBase: string; initial: PilonSettings }) {
   const [state, setState] = useState<OwnerSettingsState>({
     saved: initial,
     shown: initial,
@@ -179,7 +233,7 @@ function PilonSection({ token, initial }: { token: string; initial: PilonSetting
     error: null,
   });
   const saverRef = useRef<OwnerSettingsSaver | null>(null);
-  saverRef.current ??= new OwnerSettingsSaver(initial, (s) => api.savePilon(token, s), setState);
+  saverRef.current ??= new OwnerSettingsSaver(initial, (s) => api.savePilon(apiBase, s), setState);
   const saver = saverRef.current;
   const settings = state.shown;
   const change = (patch: Partial<PilonSettings>) => saver.change({ ...settings, ...patch });
@@ -325,7 +379,10 @@ function SampleButton({ settings }: { settings: PilonSettings }) {
 
 /** A plain-words reason for a failed save. */
 function saveErrorText(error: unknown): string {
-  if (error instanceof ApiError && error.status === 404) {
+  if (error instanceof ApiError && error.status === 401) {
+    return "Tu sesión terminó. Vuelve a entrar con tu celular.";
+  }
+  if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
     return "Este enlace ya no sirve. Pide el enlace nuevo de tu puesto.";
   }
   if (error instanceof ApiError && error.status === 0) {

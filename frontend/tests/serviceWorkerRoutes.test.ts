@@ -8,6 +8,24 @@ describe("service worker routes (SPEC 06 section 5)", () => {
   it("serves the private pages' shell, network first", () => {
     expect(routeFor(get("/caja/abc", "navigate"), ORIGIN)).toBe("shell");
     expect(routeFor(get("/dueno/xyz?x=1", "navigate"), ORIGIN)).toBe("shell");
+    expect(routeFor(get("/mi-puesto/pubA0001", "navigate"), ORIGIN)).toBe("shell");
+  });
+
+  it("never touches the owner login or the session's owner data (SPEC 09)", () => {
+    for (const path of [
+      "/api/entrar/codigo",
+      "/api/entrar/verificar",
+      "/api/entrar/sesion",
+      "/api/entrar/salir",
+      "/api/mi-puesto/pubA0001",
+      "/api/mi-puesto/pubA0001/summary?period=today",
+      "/api/mi-puesto/pubA0001/devices",
+      "/api/mi-puesto/pubA0001/manifest.webmanifest",
+    ]) {
+      expect(routeFor(get(path), ORIGIN), path).toBeNull();
+      expect(routeFor({ ...get(path), method: "POST" }, ORIGIN), path).toBeNull();
+    }
+    expect(routeFor(get("/entrar", "navigate"), ORIGIN)).toBeNull();
   });
 
   it("caches hashed build files and voice clips, cache first", () => {

@@ -24,18 +24,18 @@ type Screen = { kind: "list" } | { kind: "qr"; number: number; path: string } | 
  * per screen: the list, a device's QR, or the delete question. Refreshes every
  * 30 seconds while shown, like Ventas.
  */
-export default function CelularesSection(props: { token: string; stallName: string; active: boolean }) {
-  const { token, stallName, active } = props;
+export default function CelularesSection(props: { apiBase: string; stallName: string; active: boolean }) {
+  const { apiBase, stallName, active } = props;
   const [state, setState] = useState<DevicesState | null>(null);
   const [screen, setScreen] = useState<Screen>({ kind: "list" });
   const [adding, setAdding] = useState(false);
   const modelRef = useRef<DevicesModel | null>(null);
   modelRef.current ??= new DevicesModel(
     {
-      list: () => api.ownerDevices(token),
-      add: () => api.addDevice(token),
-      setActive: (number, on) => api.switchDevice(token, number, on),
-      remove: (number) => api.deleteDevice(token, number),
+      list: () => api.ownerDevices(apiBase),
+      add: () => api.addDevice(apiBase),
+      setActive: (number, on) => api.switchDevice(apiBase, number, on),
+      remove: (number) => api.deleteDevice(apiBase, number),
     },
     setState,
   );

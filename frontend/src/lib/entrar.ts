@@ -1,0 +1,62 @@
+/**
+ * The owner's login (SPEC 09): pure helpers for /entrar, so the page's rules
+ * are unit-tested. The server checks everything again.
+ */
+
+import type { OwnedStall } from "./api";
+
+/** Exact copy (SPEC 09). The server sends the same texts as `detail`. */
+export const ENTRAR_ERRORS = {
+  number: "Escribe tu número de 10 dígitos.",
+  unregistered: "Este número no está registrado. Pídele ayuda a quien te instaló Marchante.",
+  code: "Ese código no es. Revísalo e intenta otra vez.",
+  expired: "El código ya venció. Pide uno nuevo.",
+  tooMany: "Muchos intentos. Espera unos minutos e intenta otra vez.",
+  service: "No pudimos mandar el mensaje. Intenta otra vez en un momento.",
+} as const;
+
+export const RESEND_SECONDS = 60;
+export const CODE_LENGTH = 6;
+
+/**
+ * The 10 digits of a Mexican cell number, or null. Spaces, dashes, dots and
+ * parentheses are ignored; a leading +52 or 52 is accepted (same rule as the
+ * server's `normalize_mx_phone`).
+ */
+export function phoneDigits(raw: string): string | null {
+  let text = raw.replace(/[\s\-.()]/g, "");
+  if (text.startsWith("+52")) text = text.slice(3);
+  else if (text.startsWith("52") && text.length === 12) text = text.slice(2);
+  return /^[0-9]{10}$/.test(text) ? text : null;
+}
+
+/** Only digits, at most six: what the code box keeps of what is typed or pasted. */
+export function codeDigits(raw: string): string {
+  return raw.replace(/\D/g, "").slice(0, CODE_LENGTH);
+}
+
+/** Whole seconds left before another code can be asked for (0: now). */
+export function resendWait(sentAtMs: number, nowMs: number): number {
+  return Math.max(0, Math.ceil((sentAtMs + RESEND_SECONDS * 1000 - nowMs) / 1000));
+}
+
+export function resendCountdown(seconds: number): string {
+  return `Puedes pedir otro en ${seconds} s`;
+}
+
+export function codeSentText(digits: string): string {
+  return `Escribe el código que te llegó por mensaje al número que termina en ${digits.slice(-4)}.`;
+}
+
+/** Where to go after logging in: straight to the only stall, or a list to pick from. */
+export type AfterLogin = { kind: "open"; path: string } | { kind: "pick"; stalls: OwnedStall[] } | { kind: "none" };
+
+export function afterLogin(stalls: OwnedStall[]): AfterLogin {
+  if (stalls.length === 1) return { kind: "open", path: ownerPagePath(stalls[0].public_id) };
+  if (stalls.length > 1) return { kind: "pick", stalls };
+  return { kind: "none" };
+}
+
+export function ownerPagePath(publicId: string): string {
+  return `/mi-puesto/${encodeURIComponent(publicId)}`;
+}

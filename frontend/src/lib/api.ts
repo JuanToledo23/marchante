@@ -3,7 +3,8 @@ import type { Period, Summary } from "./summary";
 import type { PaymentEvent } from "./types";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** `detail` as the server sent it (a string, or an object such as the 410 of a moved owner link). */
+  constructor(public status: number, message: string, public detail?: unknown) {
     super(message);
   }
 }
@@ -17,13 +18,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     let message = "Algo salió mal. Intenta de nuevo.";
+    let detail: unknown;
     try {
       const body = await response.json();
-      if (typeof body?.detail === "string") message = body.detail;
+      detail = body?.detail;
+      if (typeof detail === "string") message = detail;
+      else if (typeof (detail as { message?: unknown })?.message === "string") message = (detail as { message: string }).message;
     } catch {
       /* keep default */
     }
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, detail);
   }
   return (await response.json()) as T;
 }
@@ -52,6 +56,16 @@ export interface AdminStall {
   caja_url: string;
   owner_url: string;
   created_at: string;
+  /** The 10 digits of the owner's cell phone (SPEC 09), or null: the owner link works. */
+  owner_phone: string | null;
+  /** The demo stall: never linked to a phone. */
+  is_demo: boolean;
+}
+
+/** A stall the logged-in owner can open (SPEC 09). */
+export interface OwnedStall {
+  public_id: string;
+  name: string;
 }
 
 export interface CajaPayments {
@@ -89,29 +103,42 @@ export interface OwnerStall {
   pilon: PilonSettings;
 }
 
+/**
+ * Where the owner API of one stall lives: behind the owner link, or behind the
+ * owner's session (SPEC 09). The sections only ever see this base.
+ */
+export const ownerApiBase = {
+  token: (ownerToken: string) => `/api/owner/${encodeURIComponent(ownerToken)}`,
+  session: (publicId: string) => `/api/mi-puesto/${encodeURIComponent(publicId)}`,
+};
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
 export const api = {
-  ownerStall: (ownerToken: string) => request<OwnerStall>(`/api/owner/${encodeURIComponent(ownerToken)}`),
-  savePilon: (ownerToken: string, settings: PilonSettings) =>
-    request<PilonSettings>(`/api/owner/${encodeURIComponent(ownerToken)}/pilon`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(settings),
+  ownerStall: (base: string) => request<OwnerStall>(base),
+  savePilon: (base: string, settings: PilonSettings) =>
+    request<PilonSettings>(`${base}/pilon`, { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify(settings) }),
+  ownerSummary: (base: string, period: Period) => request<Summary>(`${base}/summary?period=${period}`),
+  ownerDevices: (base: string) => request<DeviceList>(`${base}/devices`),
+  addDevice: (base: string) => request<Device>(`${base}/devices`, { method: "POST" }),
+  switchDevice: (base: string, number: number, active: boolean) =>
+    request<Device>(`${base}/devices/${number}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ active }) }),
+  deleteDevice: (base: string, number: number) =>
+    request<{ deleted: number }>(`${base}/devices/${number}`, { method: "DELETE" }),
+  requestCode: (phone: string) =>
+    request<{ ok: true; resend_after_seconds: number }>("/api/entrar/codigo", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ phone }),
     }),
-  ownerSummary: (ownerToken: string, period: Period) =>
-    request<Summary>(`/api/owner/${encodeURIComponent(ownerToken)}/summary?period=${period}`),
-  ownerDevices: (ownerToken: string) => request<DeviceList>(`/api/owner/${encodeURIComponent(ownerToken)}/devices`),
-  addDevice: (ownerToken: string) =>
-    request<Device>(`/api/owner/${encodeURIComponent(ownerToken)}/devices`, { method: "POST" }),
-  switchDevice: (ownerToken: string, number: number, active: boolean) =>
-    request<Device>(`/api/owner/${encodeURIComponent(ownerToken)}/devices/${number}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ active }),
+  verifyCode: (phone: string, code: string) =>
+    request<{ stalls: OwnedStall[] }>("/api/entrar/verificar", {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ phone, code }),
     }),
-  deleteDevice: (ownerToken: string, number: number) =>
-    request<{ deleted: number }>(`/api/owner/${encodeURIComponent(ownerToken)}/devices/${number}`, {
-      method: "DELETE",
-    }),
+  ownerSession: () => request<{ stalls: OwnedStall[] }>("/api/entrar/sesion"),
+  logout: () => request<{ ok: true }>("/api/entrar/salir", { method: "POST" }),
   publicDemo: () => request<PublicDemo>("/api/public/demo"),
   publicSite: () => request<{ host: string }>("/api/public/site"),
   publicStall: (publicId: string) => request<PublicStall>(`/api/stalls/${encodeURIComponent(publicId)}`),
@@ -124,6 +151,17 @@ export const api = {
   renewOwnerLink: (adminToken: string, publicId: string) =>
     request<AdminStall>(`/api/admin/stalls/${encodeURIComponent(publicId)}/owner-link`, {
       method: "POST",
+      headers: { "X-Admin-Token": adminToken },
+    }),
+  linkOwnerPhone: (adminToken: string, publicId: string, phone: string) =>
+    request<AdminStall>(`/api/admin/stalls/${encodeURIComponent(publicId)}/owner-phone`, {
+      method: "PUT",
+      headers: { "X-Admin-Token": adminToken, ...JSON_HEADERS },
+      body: JSON.stringify({ phone }),
+    }),
+  unlinkOwnerPhone: (adminToken: string, publicId: string) =>
+    request<AdminStall>(`/api/admin/stalls/${encodeURIComponent(publicId)}/owner-phone`, {
+      method: "DELETE",
       headers: { "X-Admin-Token": adminToken },
     }),
   createStall: (adminToken: string, name: string, accountHolderName: string) =>

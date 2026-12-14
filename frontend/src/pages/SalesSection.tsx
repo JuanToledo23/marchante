@@ -38,14 +38,15 @@ export const ONLY_MARCHANTE_NOTE =
  * shows the page again; a failed refresh keeps the last numbers.
  */
 export default function SalesSection(props: {
-  token: string;
+  /** The stall's owner API (`ownerApiBase`). */
+  apiBase: string;
   stallName: string;
   period: Period;
   onPeriod: (period: Period) => void;
   /** False while the Pilón section is shown: no refreshes, no speech. */
   active: boolean;
 }) {
-  const { token, stallName, period, onPeriod, active } = props;
+  const { apiBase, stallName, period, onPeriod, active } = props;
   const [state, setState] = useState<SummaryState>({
     period,
     data: null,
@@ -54,7 +55,7 @@ export default function SalesSection(props: {
     error: null,
   });
   const refresherRef = useRef<SummaryRefresher | null>(null);
-  refresherRef.current ??= new SummaryRefresher(period, (p) => api.ownerSummary(token, p), setState);
+  refresherRef.current ??= new SummaryRefresher(period, (p) => api.ownerSummary(apiBase, p), setState);
   const refresher = refresherRef.current;
 
   useEffect(() => {

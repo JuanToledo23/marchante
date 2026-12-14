@@ -225,6 +225,9 @@ function StallList(props: {
               Cartel
             </a>
             <RenewOwnerLink token={props.token} stall={s} onRenewed={props.onRenewed} onError={props.onError} />
+            {!s.is_demo && (
+              <OwnerPhone token={props.token} stall={s} onChanged={props.onRenewed} onError={props.onError} />
+            )}
           </li>
         ))}
       </ul>
@@ -294,5 +297,78 @@ function RenewOwnerLink(props: {
       )}
       {error && <p className="notice error">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * "Celular del dueño" (SPEC 09): with a phone, the owner logs in at /entrar and
+ * the owner link stops opening the panel; "Quitar celular" makes it work again.
+ * Never shown for the demo stall.
+ */
+function OwnerPhone(props: {
+  token: string;
+  stall: AdminStall;
+  onChanged: (stall: AdminStall) => void;
+  onError: (err: unknown) => void;
+}) {
+  const { stall } = props;
+  const [phone, setPhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputId = `owner-phone-${stall.public_id}`;
+
+  async function run(action: () => Promise<AdminStall>) {
+    setBusy(true);
+    setError(null);
+    try {
+      props.onChanged(await action());
+      setPhone("");
+    } catch (err) {
+      setError(errorText(err));
+      props.onError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="owner-phone"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (phone.trim() && !busy) void run(() => api.linkOwnerPhone(props.token, stall.public_id, phone.trim()));
+      }}
+    >
+      <label className="field" htmlFor={inputId}>
+        <span>Celular del dueño</span>
+      </label>
+      {stall.owner_phone && <p>Ahora: {stall.owner_phone}</p>}
+      <div className="owner-phone-row field">
+        <input
+          id={inputId}
+          type="tel"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={16}
+          placeholder="10 dígitos"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+        />
+        <button type="submit" className="secondary" disabled={busy || !phone.trim()}>
+          Guardar
+        </button>
+      </div>
+      {stall.owner_phone && (
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy}
+          onClick={() => void run(() => api.unlinkOwnerPhone(props.token, stall.public_id))}
+        >
+          Quitar celular
+        </button>
+      )}
+      {error && <p className="notice error">{error}</p>}
+    </form>
   );
 }

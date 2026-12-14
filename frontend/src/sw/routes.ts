@@ -3,12 +3,12 @@
  * the rules are unit-tested; `sw.ts` only carries them out.
  *
  * It caches the app shell and static files only: never an API answer (payments,
- * owner data, the live stream, the web manifests), never a webhook, never
- * /admin or a public page.
+ * owner data, the login endpoints, the live stream, the web manifests), never a
+ * webhook, never /admin, /entrar or a public page.
  */
 
 export type Route =
-  /** Navigation to /caja/{token} or /dueno/{token}: network first, last good shell offline. */
+  /** Navigation to /caja/{token}, /dueno/{token} or /mi-puesto/{id}: network first, last good shell offline. */
   | "shell"
   /** Hashed build files: cache first. */
   | "asset"
@@ -21,7 +21,7 @@ export type Route =
 
 export const VOICE_CACHE_MAX = 400;
 
-const PRIVATE_PAGE = /^\/(caja|dueno)\/[^/]+\/?$/;
+const PRIVATE_PAGE = /^\/(caja|dueno|mi-puesto)\/[^/]+\/?$/;
 const VOICE_CLIP = /^\/voz\/[^/]+\.mp3$/;
 
 export function routeFor(request: { url: string; method: string; mode: string }, origin: string): Route {
