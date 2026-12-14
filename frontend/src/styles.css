@@ -3658,3 +3658,10 @@ a.button-link {
 .charge-repeat p {
   margin: 0;
 }
+
+/* SPEC 12 Part C: "Agregar otro puesto" is a link; its text sits in the middle
+   of its 48 px target, like the buttons next to it. */
+.owner-footer a.link-button {
+  display: inline-flex;
+  align-items: center;
+}

@@ -19,6 +19,7 @@ import {
   noCodiWarning,
   type BankTable,
 } from "../lib/clabe";
+import { ADD_STALL_PATH, ADD_STALL_TEXT } from "../lib/entrar";
 import { checklistComplete, checklistRows, type Checklist, type ChecklistKey } from "../lib/setup";
 
 /**
@@ -190,6 +191,8 @@ export function BankForm(props: {
   busy: boolean;
   onChange: (values: BankFormValues) => void;
   onSubmit: (event: FormEvent) => void;
+  /** "Cambiar de puesto", for an owner with more than one stall (SPEC 12 Part C). */
+  switchStall?: ReactNode;
 }) {
   const { values, onChange } = props;
   const [showWhere, setShowWhere] = useState(false);
@@ -201,6 +204,7 @@ export function BankForm(props: {
   return (
     <main className="screen entrar">
       <SetupHeader title={SETUP_TEXT.bankTitle} eyebrow={props.stallName} />
+      {props.switchStall}
       <form className="card entrar-form" onSubmit={props.onSubmit} noValidate>
         <label className="field">
           <span>{SETUP_TEXT.holderLabel}</span>
@@ -352,10 +356,16 @@ export function AccountErrorScreen(props: {
  * en este celular" (owner session only), in one card at the bottom; the card
  * hides itself when neither shows.
  */
-export function OwnerFooter(props: { step: string; stallName: string; onLogout?: () => void }) {
+export function OwnerFooter(props: { step: string; stallName: string; onLogout?: () => void; addStall?: boolean }) {
   return (
     <section className="card owner-footer" aria-label="Ayuda y sesión">
       <HelpButton step={props.step} stallName={props.stallName} />
+      {/* SPEC 12: above the logout, only on Inicio and only below the stall limit. */}
+      {props.addStall && (
+        <a className="link-button" href={ADD_STALL_PATH}>
+          {ADD_STALL_TEXT}
+        </a>
+      )}
       {props.onLogout && (
         <button type="button" className="link-button" onClick={props.onLogout}>
           Cerrar sesión en este celular

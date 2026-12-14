@@ -4,10 +4,12 @@ import HelpButton from "../components/HelpButton";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, type OwnedStall } from "../lib/api";
 import {
+  ADD_STALL_TEXT,
   CODE_LENGTH,
   ENTRAR_ERRORS,
   FIRST_TIME_LINE,
-  afterLogin,
+  canAddStall,
+  entrarNext,
   codeDigits,
   codeSentText,
   ownerPagePath,
@@ -45,7 +47,8 @@ export default function EntrarPage() {
   const [now, setNow] = useState(() => Date.now());
 
   function go(stalls: OwnedStall[]) {
-    const next = afterLogin(stalls);
+    // "Agregar otro puesto" (SPEC 12) arrives as /entrar#nuevo.
+    const next = entrarNext(stalls, window.location.hash);
     if (next.kind === "open") navigate(next.path, { replace: true });
     else if (next.kind === "pick") setState({ step: "pick", stalls: next.stalls });
     else {
@@ -142,7 +145,17 @@ export default function EntrarPage() {
       </main>
     );
   }
-  if (state.step === "pick") return <StallPicker stalls={state.stalls} />;
+  if (state.step === "pick") {
+    return (
+      <StallPicker
+        stalls={state.stalls}
+        onAdd={() => {
+          setError(null);
+          setState({ step: "create" });
+        }}
+      />
+    );
+  }
   if (state.step === "create") {
     return (
       <CreateStallStep name={stallName} error={error} busy={busy} onName={setStallName} onSubmit={submitStall} />
@@ -272,7 +285,7 @@ export function CodeStep(props: {
   );
 }
 
-export function StallPicker({ stalls }: { stalls: OwnedStall[] }) {
+export function StallPicker({ stalls, onAdd }: { stalls: OwnedStall[]; onAdd?: () => void }) {
   return (
     <main className="screen entrar">
       <header className="entrar-header">
@@ -288,6 +301,12 @@ export function StallPicker({ stalls }: { stalls: OwnedStall[] }) {
           </li>
         ))}
       </ul>
+      {/* SPEC 12: hidden once the owner has the most stalls allowed. */}
+      {onAdd && canAddStall(stalls.length) && (
+        <button type="button" className="secondary" onClick={onAdd}>
+          {ADD_STALL_TEXT}
+        </button>
+      )}
     </main>
   );
 }

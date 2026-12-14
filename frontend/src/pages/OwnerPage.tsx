@@ -6,6 +6,7 @@ import { StallShortcuts, cajaOnePath } from "../components/StallShortcuts";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, ownerApiBase, type OwnerStall } from "../lib/api";
 import type { BankTable } from "../lib/clabe";
+import { canAddStall } from "../lib/entrar";
 import { ownerHash, parseOwnerHash, type OwnerSection, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
@@ -127,7 +128,14 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
   // SPEC 10: a self-registered stall goes through its bank account first.
   const view = setupView(stall.bank.status, retrying);
   if (view === "bank-form") {
-    return <BankFormScreen publicId={stall.public_id} stallName={stall.name} onDone={fetchStall} />;
+    return (
+      <BankFormScreen
+        publicId={stall.public_id}
+        stallName={stall.name}
+        onDone={fetchStall}
+        switchStall={<SwitchStall session={session} />}
+      />
+    );
   }
   if (view === "error" || view === "review") {
     // SPEC 11: one screen, no section bar; the pilón card without its own example.
@@ -160,24 +168,30 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
   );
 }
 
-/**
- * "Cambiar de puesto" (SPEC 11), only for an owner logged in with more than
- * one stall: the session's own list says so.
- */
-function SwitchStall({ session }: { session: boolean }) {
-  const [several, setSeveral] = useState(false);
+/** How many stalls the logged-in owner has (null: unknown, or no session). */
+function useOwnedStallCount(session: boolean): number | null {
+  const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     if (!session) return;
     let alive = true;
     api
       .ownerSession()
-      .then((s) => alive && setSeveral(s.stalls.length > 1))
+      .then((s) => alive && setCount(s.stalls.length))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [session]);
-  return several ? <SwitchStallLink /> : null;
+  return count;
+}
+
+/**
+ * "Cambiar de puesto" (SPEC 11), only for an owner logged in with more than
+ * one stall: the session's own list says so.
+ */
+function SwitchStall({ session }: { session: boolean }) {
+  const count = useOwnedStallCount(session);
+  return count !== null && count > 1 ? <SwitchStallLink /> : null;
 }
 
 const EMPTY_FORM: BankFormValues = { holder: "", clabe: "", consent: false };
@@ -197,7 +211,17 @@ export async function sendBankForm(
 }
 
 /** "Tu cuenta para recibir": checked here, then again by the server. */
-function BankFormScreen({ publicId, stallName, onDone }: { publicId: string; stallName: string; onDone: () => void }) {
+function BankFormScreen({
+  publicId,
+  stallName,
+  onDone,
+  switchStall,
+}: {
+  publicId: string;
+  stallName: string;
+  onDone: () => void;
+  switchStall?: ReactNode;
+}) {
   const [values, setValues] = useState<BankFormValues>(EMPTY_FORM);
   const [banks, setBanks] = useState<BankTable>({});
   const [error, setError] = useState<string | null>(null);
@@ -241,6 +265,7 @@ function BankFormScreen({ publicId, stallName, onDone }: { publicId: string; sta
 
   return (
     <BankForm
+      switchStall={switchStall}
       stallName={stallName}
       values={values}
       banks={banks}
@@ -333,6 +358,8 @@ export function InicioSection(props: {
   onCartel?: () => void;
   onRow: (key: ChecklistKey) => void;
   onLogout?: () => void;
+  /** "Agregar otro puesto" (SPEC 12 Part C): an owner session below the stall limit. */
+  addStall?: boolean;
 }) {
   const { name, canCharge, checklist } = props;
   return (
@@ -345,7 +372,7 @@ export function InicioSection(props: {
       <StallShortcuts canCharge={canCharge} cartelPath={props.cartelPath} cajaPath={props.cajaPath} onCartel={props.onCartel} />
       {props.install}
       {checklist && <StartChecklist checklist={checklist} onRow={props.onRow} />}
-      <OwnerFooter step={HELP_STEPS.owner} stallName={name} onLogout={props.onLogout} />
+      <OwnerFooter step={HELP_STEPS.owner} stallName={name} onLogout={props.onLogout} addStall={props.addStall} />
     </>
   );
 }
@@ -362,6 +389,8 @@ function OwnerScreen(props: {
 }) {
   const { apiBase, publicId, name, initial, canCharge, onLogout } = props;
   const [view, setView] = useOwnerView();
+  // One read of the owner's stalls for "Cambiar de puesto" and "Agregar otro puesto".
+  const stallCount = useOwnedStallCount(props.session);
   // Without the bar (a stall that cannot charge), only Inicio and Pilón are reachable.
   const section: OwnerSection = canCharge || view.section === "pilon" ? view.section : "inicio";
   // "Para empezar" (SPEC 10), ticked here as the owner goes; the server keeps it.
@@ -416,7 +445,8 @@ function OwnerScreen(props: {
           cartelPath={cartelPath}
           cajaPath={cajaPath}
           checklist={checklist}
-          switchStall={<SwitchStall session={props.session} />}
+          switchStall={stallCount !== null && stallCount > 1 ? <SwitchStallLink /> : null}
+          addStall={props.session && canAddStall(stallCount)}
           install={<InstallInvite page="dueno" />}
           onCartel={markCartel}
           onRow={onRow}

@@ -62,3 +62,21 @@ export function afterLogin(stalls: OwnedStall[]): AfterLogin {
 export function ownerPagePath(publicId: string): string {
   return `/mi-puesto/${encodeURIComponent(publicId)}`;
 }
+
+/** SPEC 12 Part C: an owner may have this many stalls (the server's limit too). */
+export const STALLS_MAX = 3;
+export const ADD_STALL_TEXT = "Agregar otro puesto";
+/** "Agregar otro puesto" opens "Crea tu puesto" on /entrar. */
+export const ADD_STALL_HASH = "#nuevo";
+export const ADD_STALL_PATH = `/entrar${ADD_STALL_HASH}`;
+
+/** Show "Agregar otro puesto" only below the limit (and only once the count is known). */
+export function canAddStall(count: number | null): boolean {
+  return count !== null && count < STALLS_MAX;
+}
+
+/** After login, or on opening /entrar logged in: "Agregar otro puesto" goes to "Crea tu puesto". */
+export function entrarNext(stalls: OwnedStall[], hash: string): AfterLogin {
+  if (hash === ADD_STALL_HASH && canAddStall(stalls.length)) return { kind: "create" };
+  return afterLogin(stalls);
+}
