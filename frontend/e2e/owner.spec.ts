@@ -19,19 +19,23 @@ async function expectSaved(page: Page) {
   await expect(page.locator(".save-line")).toHaveText("✓ Guardado");
 }
 
-test("the owner page opens from the admin's 'Dueño (privado)' link", async ({ page, request }) => {
+test("the owner page opens from the admin's 'Panel del dueño' link", async ({ page, request }) => {
   const stall = await createStall(request, "Pollería Doña Mari");
   await page.goto("/admin");
   await page.getByLabel("Token de administrador").fill(ADMIN_TOKEN);
   await page.getByRole("button", { name: "Entrar" }).click();
-  const card = page.locator(".stall-list li").filter({ hasText: "Pollería Doña Mari" }).first();
-  const link = card.getByRole("link", { name: "Dueño (privado)" });
+  // SPEC 11: the links live on the stall's own screen, opened from its row.
+  await page.locator(".admin-row").filter({ hasText: "Pollería Doña Mari" }).first().click();
+  const link = page.getByRole("link", { name: "Panel del dueño" });
   await expect(link).toHaveAttribute("href", stall.ownerPath);
   expect(stall.ownerPath).toMatch(/^\/dueno\/[\w-]{22}$/);
   await shoot(page, "admin-with-owner-link");
 
-  await openPilon(page, stall.ownerPath);
+  await page.goto(stall.ownerPath);
+  // SPEC 11: the stall's name heads Inicio; Pilón has its own title.
   await expect(page.getByRole("heading", { name: "Pollería Doña Mari" })).toBeVisible();
+  await page.getByRole("button", { name: "Pilón", exact: true }).click();
+  await expect(page).toHaveURL(/#pilon\/today$/);
   await expect(page.getByRole("heading", { name: "Pilón" })).toBeVisible();
   await expect(toggle(page, "Dar pilón")).toHaveAttribute("aria-checked", "true");
   await expect(stepper(page, "Cada cuántas compras").locator("output")).toHaveText("5");

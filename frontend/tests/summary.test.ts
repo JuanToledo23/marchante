@@ -386,11 +386,12 @@ describe("share", () => {
 
 describe("owner page hash", () => {
   it.each([
-    ["", { section: "ventas", period: "today" }],
+    ["", { section: "inicio", period: "today" }],
     ["#ventas/week", { section: "ventas", period: "week" }],
     ["#pilon/year", { section: "pilon", period: "year" }],
     ["#pilon", { section: "pilon", period: "today" }],
-    ["#cualquier/cosa", { section: "ventas", period: "today" }],
+    ["#cualquier/cosa", { section: "inicio", period: "today" }],
+    ["#celulares/month", { section: "celulares", period: "month" }],
   ])("%s", (hash, view) => {
     expect(parseOwnerHash(hash)).toEqual(view);
   });

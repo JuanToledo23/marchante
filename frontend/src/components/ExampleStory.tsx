@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatMoney } from "../lib/format";
 import {
   BEATS,
@@ -249,7 +249,16 @@ function CajaCard({ reward }: { reward: boolean }) {
  * Also on the owner page while the bank account is in review (SPEC 10), with
  * its own label and no story to move.
  */
-export function ListenButton({ onPlay, label = "Escuchar el ejemplo" }: { onPlay?: () => void; label?: string }) {
+export function ListenButton({
+  onPlay,
+  label = "Escuchar el ejemplo",
+  render,
+}: {
+  onPlay?: () => void;
+  label?: string;
+  /** Wraps the button (a card around it, say); nothing at all is shown while there is no button. */
+  render?: (button: ReactNode) => ReactNode;
+}) {
   const voice = useRef<ExampleVoice | null>(null);
   const [state, setState] = useState<"unknown" | "ready" | "playing" | "unavailable">("unknown");
 
@@ -280,13 +289,12 @@ export function ListenButton({ onPlay, label = "Escuchar el ejemplo" }: { onPlay
     setState((await v.play()) ? "ready" : "unavailable");
   };
 
-  return (
-    <div className="story-listen-slot">
-      {(state === "ready" || state === "playing") && (
-        <button type="button" className="secondary story-listen" onClick={listen} aria-busy={state === "playing"}>
-          <SpeakerIcon /> {label}
-        </button>
-      )}
-    </div>
+  const shown = state === "ready" || state === "playing";
+  const button = shown && (
+    <button type="button" className="secondary story-listen" onClick={listen} aria-busy={state === "playing"}>
+      <SpeakerIcon /> {label}
+    </button>
   );
+  if (render) return shown ? <>{render(button)}</> : null;
+  return <div className="story-listen-slot">{button}</div>;
 }

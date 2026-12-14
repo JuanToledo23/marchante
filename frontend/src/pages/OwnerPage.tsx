@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
-import HelpButton from "../components/HelpButton";
+import { BarsIcon, GiftIcon, HomeIcon, PhoneIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
 import { StallShortcuts, cajaOnePath } from "../components/StallShortcuts";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, ownerApiBase, type OwnerStall } from "../lib/api";
 import type { BankTable } from "../lib/clabe";
-import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
+import { ownerHash, parseOwnerHash, type OwnerSection, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
   EVERY_MAX,
@@ -30,8 +29,11 @@ import {
   AccountErrorScreen,
   BankForm,
   HELP_STEPS,
+  OwnerFooter,
   ReviewScreen,
+  SETUP_TEXT,
   StartChecklist,
+  SwitchStallLink,
   bankFormError,
   setupView,
   type BankFormValues,
@@ -53,10 +55,12 @@ type Load =
  * - `/mi-puesto/{public_id}`: the owner's session (`session`). Without one, it
  *   goes to /entrar. At the bottom, "Cerrar sesión en este celular".
  *
- * Three sections, switched by large buttons fixed at the bottom: Ventas (the
- * default, SPEC 03), Pilón (the rule, SPEC 02 section 5.6) and Celulares (the
- * stall's Caja links, SPEC 06). The section and the period live in the URL
- * hash, so a reload stays in place.
+ * Four sections, switched by a bar fixed at the bottom of a phone (at the top
+ * of a wide screen), SPEC 11: Inicio (the default: status, cartel and Caja,
+ * "Para empezar", Ayuda and logout), Ventas (SPEC 03), Pilón (SPEC 02 section
+ * 5.6) and Celulares (SPEC 06). The bar only shows for a stall that can
+ * charge; one that cannot yet gets a single screen. The section and the
+ * period live in the URL hash, so a reload stays in place.
  */
 export default function OwnerPage({ session = false }: { session?: boolean }) {
   const { token = "", publicId = "" } = useParams();
@@ -125,14 +129,22 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
   if (view === "bank-form") {
     return <BankFormScreen publicId={stall.public_id} stallName={stall.name} onDone={fetchStall} />;
   }
-  if (view === "error") return <AccountErrorScreen stallName={stall.name} onRetry={() => setRetrying(true)} />;
-  if (view === "review") {
-    return (
-      <ReviewScreen stallName={stall.name}>
-        <PilonSection apiBase={apiBase} initial={stall.pilon} />
-        {onLogout && <LogoutLink onLogout={onLogout} />}
-      </ReviewScreen>
-    );
+  if (view === "error" || view === "review") {
+    // SPEC 11: one screen, no section bar; the pilón card without its own example.
+    const shared = {
+      stallName: stall.name,
+      pilon: <PilonSection apiBase={apiBase} initial={stall.pilon} sample={false} />,
+      footer: (
+        <OwnerFooter
+          step={view === "error" ? HELP_STEPS.error : HELP_STEPS.review}
+          stallName={stall.name}
+          onLogout={onLogout}
+        />
+      ),
+      switchStall: <SwitchStall session={session} />,
+    };
+    if (view === "error") return <AccountErrorScreen {...shared} onRetry={() => setRetrying(true)} />;
+    return <ReviewScreen {...shared} />;
   }
   return (
     <OwnerScreen
@@ -142,19 +154,30 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
       initial={stall.pilon}
       checklist={stall.checklist}
       canCharge={stall.can_charge}
+      session={session}
       onLogout={onLogout}
     />
   );
 }
 
-function LogoutLink({ onLogout }: { onLogout: () => void }) {
-  return (
-    <div className="owner-logout">
-      <button type="button" className="link-button" onClick={onLogout}>
-        Cerrar sesión en este celular
-      </button>
-    </div>
-  );
+/**
+ * "Cambiar de puesto" (SPEC 11), only for an owner logged in with more than
+ * one stall: the session's own list says so.
+ */
+function SwitchStall({ session }: { session: boolean }) {
+  const [several, setSeveral] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    api
+      .ownerSession()
+      .then((s) => alive && setSeveral(s.stalls.length > 1))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [session]);
+  return several ? <SwitchStallLink /> : null;
 }
 
 const EMPTY_FORM: BankFormValues = { holder: "", clabe: "", consent: false };
@@ -269,6 +292,64 @@ function useOwnerView(): [OwnerView, (view: OwnerView) => void] {
   return [view, setView];
 }
 
+const SECTIONS: { key: OwnerSection; label: string; icon: () => JSX.Element }[] = [
+  { key: "inicio", label: "Inicio", icon: HomeIcon },
+  { key: "ventas", label: "Ventas", icon: BarsIcon },
+  { key: "pilon", label: "Pilón", icon: GiftIcon },
+  { key: "celulares", label: "Celulares", icon: PhoneIcon },
+];
+
+/** The section bar (SPEC 11): four items, icon and word; the current one filled and underlined. */
+export function OwnerNav({ section, onSection }: { section: OwnerSection; onSection: (s: OwnerSection) => void }) {
+  return (
+    <nav className="owner-nav" aria-label="Secciones">
+      <div className="owner-nav-inner">
+        {SECTIONS.map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            className={section === key ? "nav-button selected" : "nav-button"}
+            aria-pressed={section === key}
+            onClick={() => onSection(key)}
+          >
+            <Icon /> {label}
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+/** "Inicio" (SPEC 11): the stall, its status, cartel and Caja, "Para empezar", then Ayuda and logout. */
+export function InicioSection(props: {
+  name: string;
+  canCharge: boolean;
+  cartelPath: string;
+  cajaPath: string | null;
+  checklist: Checklist | null;
+  switchStall?: ReactNode;
+  /** "Instalar en este celular" (SPEC 06), when it applies. */
+  install?: ReactNode;
+  onCartel?: () => void;
+  onRow: (key: ChecklistKey) => void;
+  onLogout?: () => void;
+}) {
+  const { name, canCharge, checklist } = props;
+  return (
+    <>
+      <h1 className="stall-name">{name}</h1>
+      {props.switchStall}
+      <section className={canCharge ? "card status-card ok" : "card status-card"} role="status">
+        <p>{canCharge ? SETUP_TEXT.canCharge : SETUP_TEXT.notReady}</p>
+      </section>
+      <StallShortcuts canCharge={canCharge} cartelPath={props.cartelPath} cajaPath={props.cajaPath} onCartel={props.onCartel} />
+      {props.install}
+      {checklist && <StartChecklist checklist={checklist} onRow={props.onRow} />}
+      <OwnerFooter step={HELP_STEPS.owner} stallName={name} onLogout={props.onLogout} />
+    </>
+  );
+}
+
 function OwnerScreen(props: {
   apiBase: string;
   publicId: string;
@@ -276,15 +357,18 @@ function OwnerScreen(props: {
   initial: PilonSettings;
   checklist: Checklist | null;
   canCharge: boolean;
+  session: boolean;
   onLogout?: () => void;
 }) {
   const { apiBase, publicId, name, initial, canCharge, onLogout } = props;
   const [view, setView] = useOwnerView();
+  // Without the bar (a stall that cannot charge), only Inicio and Pilón are reachable.
+  const section: OwnerSection = canCharge || view.section === "pilon" ? view.section : "inicio";
   // "Para empezar" (SPEC 10), ticked here as the owner goes; the server keeps it.
   const [checklist, setChecklist] = useState<Checklist | null>(props.checklist);
   const tick = (key: ChecklistKey) => setChecklist((c) => (c && !c[key] ? { ...c, [key]: true } : c));
-  const show = (section: OwnerView["section"]) => {
-    setView({ ...view, section });
+  const show = (next: OwnerSection) => {
+    setView({ ...view, section: next });
     window.scrollTo(0, 0);
   };
   const cartelPath = `/cartel/${encodeURIComponent(publicId)}`;
@@ -314,79 +398,66 @@ function OwnerScreen(props: {
     };
   }, [apiBase, canCharge, view.section]);
   return (
-    <main className="screen owner owner-page">
+    <main className={canCharge ? "screen owner owner-page with-nav" : "screen owner owner-page"}>
       <header className="owner-header">
         <p className="owner-brand">
           <Wordmark className="wordmark-small" />
           <span className="eyebrow">Tu puesto</span>
         </p>
-        <h1 className="stall-name">{name}</h1>
       </header>
 
-      <StallShortcuts canCharge={canCharge} cartelPath={cartelPath} cajaPath={cajaPath} onCartel={markCartel} />
+      {canCharge && <OwnerNav section={section} onSection={show} />}
 
-      <InstallInvite page="dueno" />
-
-      {checklist && <StartChecklist checklist={checklist} onRow={onRow} />}
-
-      {/* Both stay mounted, so each keeps its state while the other is shown. */}
-      <div className="owner-section-wrap" hidden={view.section !== "ventas"}>
-        <SalesSection
-          apiBase={apiBase}
-          stallName={name}
-          period={view.period}
-          onPeriod={(period) => setView({ ...view, period })}
-          active={view.section === "ventas"}
+      {/* Every section stays mounted, so each keeps its state while another is shown. */}
+      <div className="owner-section-wrap" hidden={section !== "inicio"}>
+        <InicioSection
+          name={name}
+          canCharge={canCharge}
+          cartelPath={cartelPath}
+          cajaPath={cajaPath}
+          checklist={checklist}
+          switchStall={<SwitchStall session={props.session} />}
+          install={<InstallInvite page="dueno" />}
+          onCartel={markCartel}
+          onRow={onRow}
+          onLogout={onLogout}
         />
       </div>
-      <div className="owner-section-wrap" hidden={view.section !== "pilon"}>
-        <PilonSection apiBase={apiBase} initial={initial} onSaved={() => tick("pilon")} />
-      </div>
-      <div className="owner-section-wrap" hidden={view.section !== "celulares"}>
-        <CelularesSection apiBase={apiBase} stallName={name} active={view.section === "celulares"} />
-      </div>
-
-      {checklist && (
-        <div className="owner-help">
-          <HelpButton step={HELP_STEPS.owner} stallName={name} />
+      {canCharge && (
+        <div className="owner-section-wrap" hidden={section !== "ventas"}>
+          <SalesSection
+            apiBase={apiBase}
+            stallName={name}
+            period={view.period}
+            onPeriod={(period) => setView({ ...view, period })}
+            active={section === "ventas"}
+          />
         </div>
       )}
-
-      {onLogout && <LogoutLink onLogout={onLogout} />}
-
-      <nav className="owner-nav" aria-label="Secciones">
-        <div className="owner-nav-inner">
-          <button
-            type="button"
-            className={view.section === "ventas" ? "nav-button selected" : "nav-button"}
-            aria-pressed={view.section === "ventas"}
-            onClick={() => show("ventas")}
-          >
-            <BarsIcon /> Ventas
-          </button>
-          <button
-            type="button"
-            className={view.section === "pilon" ? "nav-button selected" : "nav-button"}
-            aria-pressed={view.section === "pilon"}
-            onClick={() => show("pilon")}
-          >
-            <GiftIcon /> Pilón
-          </button>
-          <button
-            type="button"
-            className={view.section === "celulares" ? "nav-button selected" : "nav-button"}
-            aria-pressed={view.section === "celulares"}
-            onClick={() => show("celulares")}
-          >
-            <PhoneIcon /> Celulares
-          </button>
+      <div className="owner-section-wrap" hidden={section !== "pilon"}>
+        <PilonSection apiBase={apiBase} initial={initial} onSaved={() => tick("pilon")} />
+      </div>
+      {canCharge && (
+        <div className="owner-section-wrap" hidden={section !== "celulares"}>
+          <CelularesSection apiBase={apiBase} stallName={name} active={section === "celulares"} />
         </div>
-      </nav>
+      )}
     </main>
   );
 }
 
-function PilonSection({ apiBase, initial, onSaved }: { apiBase: string; initial: PilonSettings; onSaved?: () => void }) {
+function PilonSection({
+  apiBase,
+  initial,
+  onSaved,
+  sample = true,
+}: {
+  apiBase: string;
+  initial: PilonSettings;
+  onSaved?: () => void;
+  /** "Escuchar ejemplo" in the card; off where "Mientras tanto" already has the example (SPEC 11). */
+  sample?: boolean;
+}) {
   const [state, setState] = useState<OwnerSettingsState>({
     saved: initial,
     shown: initial,
@@ -409,52 +480,51 @@ function PilonSection({ apiBase, initial, onSaved }: { apiBase: string; initial:
   const change = (patch: Partial<PilonSettings>) => saver.change({ ...settings, ...patch });
 
   return (
-    <>
-      <section className="card owner-section" aria-labelledby="pilon-title">
-        <h2 id="pilon-title">Pilón</h2>
+    <section className="card owner-section" aria-labelledby="pilon-title">
+      <h2 id="pilon-title">Pilón</h2>
 
-        <Toggle label="Dar pilón" on={settings.enabled} onChange={(enabled) => change({ enabled })} />
+      <Toggle label="Dar pilón" on={settings.enabled} onChange={(enabled) => change({ enabled })} />
 
+      <Stepper
+        label="Cada cuántas compras"
+        value={settings.every}
+        min={EVERY_MIN}
+        max={EVERY_MAX}
+        step={1}
+        disabled={!settings.enabled}
+        onChange={(every) => change({ every })}
+      />
+
+      <Toggle
+        label="Decir cuántas lleva"
+        on={settings.say_progress}
+        onChange={(say_progress) => change({ say_progress })}
+      />
+
+      <Toggle
+        label="Compra mínima para que cuente"
+        on={settings.min_centavos !== null}
+        onChange={(on) => change({ min_centavos: on ? MIN_PESOS_START * 100 : null })}
+      />
+      {settings.min_centavos !== null && (
         <Stepper
-          label="Cada cuántas compras"
-          value={settings.every}
-          min={EVERY_MIN}
-          max={EVERY_MAX}
-          step={1}
-          disabled={!settings.enabled}
-          onChange={(every) => change({ every })}
+          label="Compra mínima"
+          unit="pesos"
+          value={settings.min_centavos / 100}
+          min={MIN_PESOS_MIN}
+          max={MIN_PESOS_MAX}
+          step={MIN_PESOS_STEP}
+          onChange={(pesos) => change({ min_centavos: pesos * 100 })}
         />
+      )}
 
-        <Toggle
-          label="Decir cuántas lleva"
-          on={settings.say_progress}
-          onChange={(say_progress) => change({ say_progress })}
-        />
+      <p className="rule-sentence">{ruleSentence(settings)}</p>
 
-        <Toggle
-          label="Compra mínima para que cuente"
-          on={settings.min_centavos !== null}
-          onChange={(on) => change({ min_centavos: on ? MIN_PESOS_START * 100 : null })}
-        />
-        {settings.min_centavos !== null && (
-          <Stepper
-            label="Compra mínima"
-            unit="pesos"
-            value={settings.min_centavos / 100}
-            min={MIN_PESOS_MIN}
-            max={MIN_PESOS_MAX}
-            step={MIN_PESOS_STEP}
-            onChange={(pesos) => change({ min_centavos: pesos * 100 })}
-          />
-        )}
-
-        <p className="rule-sentence">{ruleSentence(settings)}</p>
-
-        <SampleButton settings={settings} />
-      </section>
-
+      {/* Inline, right under the rule it saved: it never covers anything. */}
       <SaveLine state={state} onRetry={() => saver.retry()} />
-    </>
+
+      {sample && <SampleButton settings={settings} />}
+    </section>
   );
 }
 

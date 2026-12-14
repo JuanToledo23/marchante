@@ -692,21 +692,24 @@ button {
   gap: 0.5rem;
 }
 
-/* Always in view at the bottom of the phone, next to whichever control was tapped. */
+/*
+ * Inline in the pilón card, under the rule it saved (SPEC 11): never sticky,
+ * never over anything. Its one line of room is always reserved, so the card
+ * does not jump when "✓ Guardado" appears.
+ */
 .save-line {
-  position: sticky;
-  bottom: 0;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  margin: 0 -1rem calc(-1.25rem - env(safe-area-inset-bottom));
-  padding: 0 1rem calc(0.75rem + env(safe-area-inset-bottom));
-  background: var(--bg);
+  min-height: 1.75rem;
 }
 
-.save-line:not(:empty) {
-  padding-top: 0.75rem;
-  border-top: 2px solid var(--line);
+.save-line p {
+  margin: 0;
+}
+
+.owner-section .save-line {
+  margin: -0.5rem 0;
 }
 
 .saved {
@@ -735,8 +738,11 @@ button {
 }
 
 .owner-page {
-  /* Room for the fixed bottom buttons. */
-  --owner-nav-height: 80px;
+  --owner-nav-height: 76px;
+}
+
+/* Room for the fixed bottom bar and the phone's safe area: nothing ends under it. */
+.owner-page.with-nav {
   padding-bottom: calc(var(--owner-nav-height) + 1.25rem + env(safe-area-inset-bottom));
 }
 
@@ -756,21 +762,33 @@ button {
   gap: 1rem;
 }
 
-/* The pilón save status sits just above the bottom buttons. */
-.owner-page .save-line {
-  bottom: calc(var(--owner-nav-height) + env(safe-area-inset-bottom));
-  margin-bottom: calc(-1.25rem);
-}
-
+/* SPEC 11: the section bar. Fixed at the bottom of a phone; at the top of a wide screen. */
 .owner-nav {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 10;
-  background: var(--bg);
+  background: var(--crema-clara);
   border-top: 2px solid var(--line);
-  padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
+  padding: 0.375rem 0.5rem calc(0.375rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 768px) {
+  .owner-nav {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    margin: 0 -1rem;
+    padding: 0.375rem 1rem;
+    border-top: 0;
+    border-bottom: 2px solid var(--line);
+    border-radius: 0 0 14px 14px;
+  }
+
+  .owner-page.with-nav {
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
 }
 
 .owner-nav-inner {
@@ -898,7 +916,8 @@ button {
  * character in a bold font, so "$14,582" is ~70 px and "$11,111,111.10" ~35 px
  * at 360 px. Browsers without container units get 2.5rem.
  */
-.sales-hero {
+.sales-hero,
+.terminal-fee {
   container-type: inline-size;
 }
 
@@ -936,14 +955,17 @@ button {
   display: block;
   margin: 0.25rem 0;
   font-size: 2.5rem;
+  /* Never above "Recibiste": at most 80% of its size, which shrinks for long amounts. */
+  font-size: min(2.5rem, calc(0.8 * 100cqi / (var(--amount-chars, 8) * 0.6)));
   font-weight: 800;
   line-height: 1.1;
   color: var(--fg);
   font-feature-settings: "tnum" 1;
 }
 
+/* 18 px, the smallest text the owner page allows. */
 .terminal-fee .terminal-fee-note {
-  font-size: 0.95rem;
+  font-size: 1rem;
 }
 
 .figures {
@@ -1456,10 +1478,15 @@ a.button-link {
   gap: 1.25rem;
 }
 
+/* The preview note and "Imprimir" together, in one card above the poster (SPEC 11). */
 .poster-toolbar {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.poster-toolbar p {
+  margin: 0;
 }
 
 .poster {
@@ -1698,16 +1725,35 @@ a.button-link {
 
 /* --- Stage 6: Celulares, no access, install as app (SPEC 06) -------------------- */
 
-/* Three bottom buttons: icon above the word, so "Celulares" fits at 360 px. */
+/*
+ * Four items, icon above the word, so "Celulares" fits at 360 px. A bar, not
+ * four buttons: no borders; the current one is filled dark, bold and
+ * underlined (shape and weight say which one, not only color).
+ */
 .owner-nav-inner {
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.25rem;
 }
 
 .owner-nav .nav-button {
   flex-direction: column;
-  gap: 0;
+  gap: 0.1rem;
+  min-height: 60px;
   line-height: 1.15;
-  padding-bottom: 0.6rem;
+  padding: 0.25rem 0.125rem 0.6rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 1.125rem;
+}
+
+.owner-nav .nav-button .icon {
+  width: 1.35em;
+  height: 1.35em;
+}
+
+.owner-nav .nav-button.selected {
+  background: var(--fg);
+  border-color: var(--fg);
 }
 
 .owner-nav .nav-button.selected::after {
@@ -2992,13 +3038,33 @@ a.button-link {
   font-weight: 600;
 }
 
-.owner-logout {
-  display: flex;
-  justify-content: center;
+/* "Ayuda" and "Cerrar sesión en este celular", one card at the bottom (SPEC 11). */
+.owner-footer {
+  align-items: stretch;
 }
 
-.owner-logout .link-button {
+.owner-footer:empty {
+  display: none;
+}
+
+.owner-footer .link-button {
   align-self: center;
+}
+
+.switch-stall {
+  margin-top: -0.5rem;
+}
+
+/* The owner's status in one line, in its own card. */
+.status-card p {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.status-card.ok {
+  border: 2px solid var(--green);
+  background: var(--green-soft);
 }
 
 .owner-phone {
@@ -3047,15 +3113,12 @@ a.button-link {
   align-self: stretch;
 }
 
-.owner-help {
-  display: flex;
-  flex-direction: column;
-  margin-top: 1rem;
-}
 
+/* All 18 digits fit a 360 px phone (SPEC 11): nothing scrolls inside the box. */
 .entrar-form .clabe-input {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
 }
 
 .clabe-bank {
@@ -3109,28 +3172,24 @@ a.button-link {
   font-size: 1.125rem;
 }
 
-.setup-meanwhile {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+.setup-meanwhile h2 {
+  margin: 0;
+  font-size: 1.375rem;
 }
 
-.setup-example {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+.setup-meanwhile .example-label {
+  margin: 0;
+}
+
+.setup-meanwhile .secondary.story-listen {
+  width: 100%;
+  justify-content: center;
+  min-height: 56px;
 }
 
 .start-checklist h2 {
   margin: 0;
   font-size: 1.25rem;
-}
-
-.start-ready {
-  margin: 0;
-  font-size: 1.375rem;
-  font-weight: 700;
-  color: var(--green-dark);
 }
 
 .start-done {
@@ -3205,8 +3264,15 @@ a.button-link {
 }
 
 .admin-bank {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
   overflow-wrap: anywhere;
+}
+
+.admin-bank p {
+  margin: 0;
 }
 
 /* --- Owner page: "Ver mi cartel" and "Abrir mi Caja" ------------------------- */
@@ -3215,11 +3281,156 @@ a.button-link {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
   gap: 0.75rem;
-  margin: 0.75rem 0 1rem;
 }
 
 .stall-shortcuts .button-link {
   min-height: 60px;
   font-size: 1.125rem;
   overflow-wrap: anywhere;
+}
+
+/* --- SPEC 11: navigation and layout ---------------------------------------------- */
+
+/* A section's own title (Ventas, Celulares), first on its screen. */
+.section-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+/* /admin (SPEC 11): a list of compact rows, then one stall per screen. */
+.admin-header,
+.admin-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-header h1,
+.admin-detail-header h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-header .link-button {
+  align-self: center;
+}
+
+.admin-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+}
+
+.admin .card h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.admin-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-rows li + li {
+  border-top: 1px solid var(--line);
+}
+
+.admin-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 56px;
+  padding: 0.6rem 0.25rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.admin-row-name {
+  font-weight: 700;
+  font-size: 1.125rem;
+  color: var(--green-dark);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.admin-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.admin-row-phone {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* "Abrir": outline buttons, two columns (one below 360 px). */
+.admin-open {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+@media (max-width: 359px) {
+  .admin-open {
+    grid-template-columns: 1fr;
+  }
+}
+
+.admin-open .button-link {
+  min-height: 56px;
+  font-size: 1.125rem;
+  padding: 0.5rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Inside the "Dueño" card: no separating rule of its own. */
+.admin .owner-phone {
+  border-top: 0;
+  padding-top: 0;
+}
+
+/* Status chips: color and word together; never orange text. */
+.chip {
+  display: inline-block;
+  padding: 0.1rem 0.7rem;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.chip-ok {
+  background: var(--green-soft);
+  border-color: var(--green);
+  color: var(--green-dark);
+}
+
+.chip-review {
+  background: var(--amarillo-calido);
+  color: var(--negro);
+}
+
+.chip-error {
+  background: var(--crema-clara);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.chip-none {
+  background: var(--gris-suave);
+  color: var(--negro);
+}
+
+.chip-demo {
+  background: var(--crema-clara);
+  border: 2px dashed var(--borde-fuerte);
+  color: var(--negro);
 }

@@ -1,8 +1,8 @@
 import type { Device } from "../lib/api";
 
 /**
- * "Ver mi cartel" and "Abrir mi Caja", always under the stall name on the
- * owner page, for a stall that can charge (active or legacy). The Caja link
+ * "Ver mi cartel" and "Abrir mi Caja", in one card on the owner page's
+ * "Inicio" (SPEC 11), for a stall that can charge (active or legacy). The Caja link
  * comes from the owner's own devices list (session or owner link), exactly
  * what the Celulares section already shows; nobody else ever sees it.
  */
@@ -21,7 +21,7 @@ export function StallShortcuts(props: {
 }) {
   if (!props.canCharge) return null;
   return (
-    <nav className="stall-shortcuts" aria-label="Tu cartel y tu Caja">
+    <nav className="card stall-shortcuts" aria-label="Tu cartel y tu Caja">
       <a
         className="secondary button-link"
         href={props.cartelPath}

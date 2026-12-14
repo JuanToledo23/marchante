@@ -50,8 +50,9 @@ test("after one online load, the Caja opens offline and shows 'Sin conexión'", 
 
 test("the owner page opens offline too, with its 'Sin conexión'", async ({ page, context, request }) => {
   const stall = await createStall(request, "Jugos Sin Red");
-  await page.goto(stall.ownerPath);
-  await expect(page.getByRole("heading", { name: "Jugos Sin Red" })).toBeVisible();
+  // Ventas holds the "Sin conexión" line; the page opens on Inicio (SPEC 11).
+  await page.goto(`${stall.ownerPath}#ventas/today`);
+  await expect(page.getByRole("heading", { name: "Ventas" })).toBeVisible();
   await expect
     .poll(() => page.evaluate(async () => Boolean(await caches.match(location.origin + location.pathname))), {
       timeout: 10_000,

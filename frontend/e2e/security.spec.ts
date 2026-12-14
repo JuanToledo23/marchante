@@ -62,7 +62,7 @@ test("following the WhatsApp fallback from the owner page sends no Referer", asy
   });
   // A phone without a share sheet: the page opens WhatsApp in a new tab.
   await page.addInitScript(() => Object.defineProperty(navigator, "share", { value: undefined, configurable: true }));
-  await page.goto(stall.ownerPath);
+  await page.goto(`${stall.ownerPath}#ventas/today`);
   await expect(page.locator(".sales-amount")).toHaveText("$187.50");
   const popup = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Compartir" }).click();
@@ -88,7 +88,7 @@ test("when the WhatsApp tab is blocked, going there in the same tab sends no Ref
     Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
     window.open = (() => null) as typeof window.open;
   });
-  await page.goto(stall.ownerPath);
+  await page.goto(`${stall.ownerPath}#ventas/today`);
   await expect(page.locator(".sales-amount")).toHaveText("$50");
   await page.getByRole("button", { name: "Compartir" }).click();
   await expect(page).toHaveURL(/^https:\/\/wa\.me\//);

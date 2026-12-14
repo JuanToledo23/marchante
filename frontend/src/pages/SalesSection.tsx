@@ -83,6 +83,7 @@ export default function SalesSection(props: {
   const data = state.data;
   return (
     <div className="sales">
+      <h2 className="section-title">Ventas</h2>
       <div className="period-buttons" role="group" aria-label="Periodo">
         {PERIODS.map((p) => (
           <button
@@ -137,8 +138,10 @@ function loadErrorText(error: unknown): string {
 export function TerminalFeeCard({ summary: s }: { summary: Summary }) {
   if (!showTerminalFee(s)) return null;
   const body = terminalFeeBody(s);
+  // Sized against the amount received, so that one stays the largest figure.
+  const style = { "--amount-chars": formatPesos(s.amount_centavos).length } as CSSProperties;
   return (
-    <section className="card terminal-fee" aria-labelledby="terminal-fee-title">
+    <section className="card terminal-fee" aria-labelledby="terminal-fee-title" style={style}>
       <h3 id="terminal-fee-title">{TERMINAL_FEE_TITLE}</h3>
       <p>
         {body.before} <strong className="terminal-fee-amount">{body.amount}</strong> {body.after}

@@ -53,7 +53,8 @@ export const SETUP_TEXT = {
   errorTitle: "No pudimos registrar tu cuenta.",
   errorText: "Revisa que la CLABE sea tuya y que tu banco tenga CoDi.",
   errorButton: "Intentar con otra CLABE",
-  readyTitle: "¡Tu puesto ya puede cobrar!",
+  /** The owner page's status card when the stall can charge (SPEC 11). */
+  canCharge: "Tu puesto puede cobrar.",
   checklistTitle: "Para empezar",
   allDone: "Todo listo.",
   notReady: "Tu puesto todavía no puede cobrar.",
@@ -102,8 +103,8 @@ export function CreateStallStep(props: {
         <button className="primary" type="submit" disabled={props.busy}>
           {SETUP_TEXT.createButton}
         </button>
+        <HelpButton step={HELP_STEPS.create} />
       </form>
-      <HelpButton step={HELP_STEPS.create} />
     </main>
   );
 }
@@ -232,8 +233,8 @@ export function BankForm(props: {
         <button className="primary" type="submit" disabled={props.busy}>
           {SETUP_TEXT.bankButton}
         </button>
+        <HelpButton step={HELP_STEPS.bank} stallName={props.stallName} />
       </form>
-      <HelpButton step={HELP_STEPS.bank} stallName={props.stallName} />
     </main>
   );
 }
@@ -242,43 +243,102 @@ export { CLABE_ERRORS };
 
 // --- Status screens ---------------------------------------------------------------------
 
-/** pending / processing: the account is with Banxico. Pilón settings below. */
-export function ReviewScreen({ stallName, children }: { stallName: string; children?: ReactNode }) {
+/**
+ * A stall that cannot charge yet (SPEC 11): no section bar, one screen. The
+ * status card, then "Mientras tanto" with one example, then the pilón settings
+ * (`pilon`), then "Ayuda" and "Cerrar sesión en este celular" (`footer`).
+ */
+function NotReadyOwnerLayout(props: {
+  stallName: string;
+  status: ReactNode;
+  pilon?: ReactNode;
+  footer?: ReactNode;
+  switchStall?: ReactNode;
+}) {
   return (
     <main className="screen entrar setup-status">
-      <SetupHeader title={stallName} />
-      <section className="card setup-message" role="status">
-        <h2>{SETUP_TEXT.reviewTitle}</h2>
-        <p>{SETUP_TEXT.reviewText}</p>
-      </section>
-      <section className="setup-meanwhile" aria-labelledby="meanwhile-title">
-        <h2 id="meanwhile-title" className="eyebrow">
-          {SETUP_TEXT.meanwhile}
-        </h2>
-        <div className="setup-example">
-          <span className="example-label">Ejemplo de la pantalla de la Caja</span>
-          <ListenButton label={SETUP_TEXT.listen} />
-        </div>
-        {children}
-      </section>
-      <HelpButton step={HELP_STEPS.review} stallName={stallName} />
+      <SetupHeader title={props.stallName} />
+      {props.switchStall}
+      {props.status}
+      <ListenButton
+        label={SETUP_TEXT.listen}
+        render={(button) => (
+          <section className="card setup-meanwhile" aria-labelledby="meanwhile-title">
+            <h2 id="meanwhile-title">{SETUP_TEXT.meanwhile}</h2>
+            <p className="example-label">Ejemplo de la pantalla de la Caja</p>
+            {button}
+          </section>
+        )}
+      />
+      {props.pilon}
+      {props.footer}
     </main>
   );
 }
 
-export function AccountErrorScreen({ stallName, onRetry }: { stallName: string; onRetry: () => void }) {
+/** pending / processing: the account is with Banxico. */
+export function ReviewScreen(props: { stallName: string; pilon?: ReactNode; footer?: ReactNode; switchStall?: ReactNode }) {
   return (
-    <main className="screen entrar setup-status">
-      <SetupHeader title={stallName} />
-      <section className="card setup-message" role="alert">
-        <h2>{SETUP_TEXT.errorTitle}</h2>
-        <p>{SETUP_TEXT.errorText}</p>
-      </section>
-      <button type="button" className="primary" onClick={onRetry}>
-        {SETUP_TEXT.errorButton}
-      </button>
-      <HelpButton step={HELP_STEPS.error} stallName={stallName} />
-    </main>
+    <NotReadyOwnerLayout
+      {...props}
+      status={
+        <section className="card setup-message" role="status">
+          <h2>{SETUP_TEXT.reviewTitle}</h2>
+          <p>{SETUP_TEXT.reviewText}</p>
+        </section>
+      }
+    />
+  );
+}
+
+/** error: what to check, and "Intentar con otra CLABE" inside the same card. */
+export function AccountErrorScreen(props: {
+  stallName: string;
+  onRetry: () => void;
+  pilon?: ReactNode;
+  footer?: ReactNode;
+  switchStall?: ReactNode;
+}) {
+  return (
+    <NotReadyOwnerLayout
+      {...props}
+      status={
+        <section className="card setup-message" role="alert">
+          <h2>{SETUP_TEXT.errorTitle}</h2>
+          <p>{SETUP_TEXT.errorText}</p>
+          <button type="button" className="primary" onClick={props.onRetry}>
+            {SETUP_TEXT.errorButton}
+          </button>
+        </section>
+      }
+    />
+  );
+}
+
+/**
+ * "Ayuda" (every owner, whenever the support number is set) and "Cerrar sesión
+ * en este celular" (owner session only), in one card at the bottom; the card
+ * hides itself when neither shows.
+ */
+export function OwnerFooter(props: { step: string; stallName: string; onLogout?: () => void }) {
+  return (
+    <section className="card owner-footer" aria-label="Ayuda y sesión">
+      <HelpButton step={props.step} stallName={props.stallName} />
+      {props.onLogout && (
+        <button type="button" className="link-button" onClick={props.onLogout}>
+          Cerrar sesión en este celular
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** "Cambiar de puesto": back to "Tus puestos" (/entrar), for an owner with more than one stall. */
+export function SwitchStallLink() {
+  return (
+    <a className="link-button switch-stall" href="/entrar">
+      Cambiar de puesto
+    </a>
   );
 }
 
@@ -309,7 +369,6 @@ export function StartChecklist(props: {
   }
   return (
     <section className="card start-checklist" aria-labelledby="start-title">
-      {checklist.account && <p className="start-ready">{SETUP_TEXT.readyTitle}</p>}
       <h2 id="start-title">{SETUP_TEXT.checklistTitle}</h2>
       <ol className="start-rows">
         {checklistRows(checklist).map((row) => {

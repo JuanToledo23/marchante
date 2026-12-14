@@ -31,3 +31,12 @@ export function PhoneIcon() {
     </svg>
   );
 }
+
+/** Inicio: a house. */
+export function HomeIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" focusable="false">
+      <path fill="currentColor" d="M12 3 2 11.5l1.3 1.5L5 11.6V21h5v-6h4v6h5v-9.4l1.7 1.4 1.3-1.5Z" />
+    </svg>
+  );
+}

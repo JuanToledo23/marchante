@@ -82,12 +82,12 @@ describe("the owner page by bank status", () => {
     expect(setupView("legacy", false)).toBe("panel");
   });
 
-  it("pending/processing: in review, with an example to listen to", () => {
-    const words = text(renderToStaticMarkup(<ReviewScreen stallName="Frutas Lupita" />));
+  it("pending/processing: in review, then the pilón settings", () => {
+    // "Mientras tanto" and its example appear once the voice bank answers (after render), see ownerNav.test.
+    const words = text(renderToStaticMarkup(<ReviewScreen stallName="Frutas Lupita" pilon={<p>Pilón</p>} />));
     expect(words).toContain("Tu cuenta está en revisión.");
     expect(words).toContain("Puede tardar hasta 5 días hábiles. Aquí te avisamos cuando esté lista.");
-    expect(words).toContain("Mientras tanto");
-    expect(words).toContain("Ejemplo");
+    expect(words).toContain("Pilón");
   });
 
   it("error: says what to check and offers another CLABE", () => {
@@ -97,10 +97,11 @@ describe("the owner page by bank status", () => {
     expect(html).toMatch(/<button type="button" class="primary">Intentar con otra CLABE<\/button>/);
   });
 
-  it("active: ready to charge, then 'Para empezar'; collapses when rows 1 to 4 are done", () => {
+  it("active: 'Para empezar' (the status card says it can charge); collapses when rows 1 to 4 are done", () => {
     const fresh: Checklist = { account: true, first_payment: false, cartel: false, pilon: false, workers: false };
     const words = text(renderToStaticMarkup(<StartChecklist checklist={fresh} onRow={noop} />));
-    for (const s of ["¡Tu puesto ya puede cobrar!", "Para empezar", "Tu cuenta para recibir", "Tu primer cobro",
+    expect(words).not.toContain("¡Tu puesto ya puede cobrar!");
+    for (const s of ["Para empezar", "Tu cuenta para recibir", "Tu primer cobro",
       "Imprime tu cartel o ábrelo en otro celular y págate $1 desde tu banco.", "Tu cartel", "Tu pilón",
       "Celulares de tus trabajadores (opcional)"]) {
       expect(words).toContain(s);
