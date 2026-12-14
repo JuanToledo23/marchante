@@ -31,6 +31,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import verifier as verifier_module
@@ -61,7 +62,6 @@ CHECKS_WINDOW_SECONDS = 15 * 60
 
 # Exact copy (SPEC 09).
 ERR_NUMBER = "Escribe tu número de 10 dígitos."
-ERR_UNREGISTERED = "Este número no está registrado. Pídele ayuda a quien te instaló Marchante."
 ERR_CODE = "Ese código no es. Revísalo e intenta otra vez."
 ERR_EXPIRED = "El código ya venció. Pide uno nuevo."
 ERR_TOO_MANY = "Muchos intentos. Espera unos minutos e intenta otra vez."
@@ -170,11 +170,13 @@ async def owner_stalls(session: AsyncSession, owner_id: int) -> list[dict[str, s
     return [{"public_id": s.public_id, "name": s.name} for s in stalls]
 
 
-async def registered_owner(session: AsyncSession, phone: str) -> Owner | None:
-    """An owner with this phone who owns at least one stall."""
-    return await session.scalar(
-        select(Owner).where(Owner.phone_e164 == phone, select(Stall.id).where(Stall.owner_id == Owner.id).exists())
-    )
+async def owner_for_phone(session: AsyncSession, phone: str) -> Owner:
+    """The owner with this phone; created on the first correct code (open signup,
+    SPEC 10, ADR-42). Safe when two logins race: the unique phone decides."""
+    await session.execute(pg_insert(Owner).values(phone_e164=phone).on_conflict_do_nothing(index_elements=[Owner.phone_e164]))
+    owner = await session.scalar(select(Owner).where(Owner.phone_e164 == phone))
+    assert owner is not None
+    return owner
 
 
 def set_session_cookie(response: Response, token: str) -> None:
@@ -266,18 +268,13 @@ async def request_code(
     await _lock(session, "phone", phone)
     now = utc_now()  # after any wait for the locks
 
-    # Per address, every attempt counts (registered or not): it bounds how many
-    # numbers one address can try.
+    # Per address, every attempt counts: it bounds how many numbers one address
+    # can try. Any valid Mexican number gets a code (open signup, ADR-42), so
+    # these limits are what protects the SMS cost.
     window, limit = IP_LIMIT
     if await _count_since(session, LoginCodeRequest.ip, ip, now - window) >= limit:
         await session.rollback()
         raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
-
-    if await registered_owner(session, phone) is None:
-        # ADR-38: a clear message, and no SMS (no cost) for an unknown number.
-        session.add(LoginCodeRequest(phone_e164=phone, ip=ip, created_at=now))
-        await session.commit()
-        raise HTTPException(status_code=404, detail=ERR_UNREGISTERED)
 
     last = await session.scalar(
         select(func.max(LoginCodeRequest.created_at)).where(LoginCodeRequest.phone_e164 == phone)
@@ -315,9 +312,6 @@ async def verify_code(
     code = payload.code.strip()
     if not (len(code) == 6 and code.isdigit()):
         raise HTTPException(status_code=400, detail=ERR_CODE)
-    owner = await registered_owner(session, phone)
-    if owner is None:
-        raise HTTPException(status_code=404, detail=ERR_UNREGISTERED)
     if not check_limiter.allow(phone):
         raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
     try:
@@ -332,6 +326,7 @@ async def verify_code(
     if result is not verifier_module.CheckResult.APPROVED:
         raise HTTPException(status_code=400, detail=ERR_CODE)
 
+    owner = await owner_for_phone(session, phone)
     token = secrets.token_urlsafe(32)
     now = utc_now()
     session.add(

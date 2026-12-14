@@ -17,7 +17,6 @@ from app.owner_auth import (
     ERR_NUMBER,
     ERR_SERVICE,
     ERR_TOO_MANY,
-    ERR_UNREGISTERED,
     check_limiter,
 )
 from app.phones import mask, normalize_mx_phone
@@ -107,7 +106,9 @@ async def test_invalid_number_is_rejected(https_client):
 # --- Request a code ---------------------------------------------------------------
 
 
-async def test_unregistered_phone_never_calls_the_verifier(https_client, monkeypatch):
+async def test_unknown_phone_gets_a_code_and_a_new_owner_on_verify(https_client, monkeypatch):
+    # SPEC 10 (ADR-42) replaces ADR-38: any valid number gets a code; the
+    # owner is created on the first correct code, with no stall yet.
     calls = []
 
     class Spy(verifier_module.FakeVerifier):
@@ -116,9 +117,18 @@ async def test_unregistered_phone_never_calls_the_verifier(https_client, monkeyp
 
     monkeypatch.setattr(verifier_module, "get_verifier", lambda: Spy(CODE))
     resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
-    assert resp.status_code == 404
-    assert resp.json()["detail"] == ERR_UNREGISTERED
-    assert calls == []
+    assert resp.status_code == 200, resp.text
+    assert calls == ["+525512345678"]
+    assert await count("owners") == 0
+    resp = await https_client.post("/api/entrar/verificar", json={"phone": PHONE_A, "code": CODE}, headers=ORIGIN)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"stalls": []}
+    assert await count("owners", "phone_e164 = '+525512345678'") == 1
+    assert (await https_client.get("/api/entrar/sesion")).json() == {"stalls": []}
+    # A second login finds the same owner.
+    check_limiter.reset()
+    await https_client.post("/api/entrar/verificar", json={"phone": PHONE_A, "code": CODE}, headers=ORIGIN)
+    assert await count("owners") == 1
 
 
 async def test_no_verifier_configured_is_503(https_client, monkeypatch):
@@ -167,7 +177,7 @@ async def test_ten_per_address_per_hour(https_client):
     ip = {**ORIGIN, "Fly-Client-IP": "203.0.113.9"}
     for n in range(10):
         resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=ip)
-        assert resp.status_code == 404  # unregistered numbers count for the address too
+        assert resp.status_code == 200  # open signup: every number gets a code and counts
     resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ip)
     assert resp.status_code == 429
     other_ip = {**ORIGIN, "Fly-Client-IP": "203.0.113.10"}
@@ -445,7 +455,7 @@ async def test_invalid_client_ip_is_stored_as_unknown(https_client, raw):
     resp = await https_client.post(
         "/api/entrar/codigo", json={"phone": PHONE_A}, headers={**ORIGIN, "Fly-Client-IP": raw}
     )
-    assert resp.status_code == 404
+    assert resp.status_code == 200  # open signup: an unknown number gets a code
     async with get_engine().connect() as conn:
         assert (await conn.execute(text("SELECT ip FROM login_code_requests"))).scalar_one() == "unknown"
 
