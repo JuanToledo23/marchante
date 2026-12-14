@@ -22,6 +22,12 @@ os.environ.update(
         # Recovery passes are run explicitly by the tests, never in the background.
         "RECONCILE_INTERVAL_SECONDS": "0",
         "FRONTEND_DIST": "",
+        # Tests never reach Twilio, whatever .env says (the environment beats
+        # .env); login tests use the fake verifier and its fixed code.
+        "TWILIO_ACCOUNT_SID": "",
+        "TWILIO_AUTH_TOKEN": "",
+        "TWILIO_VERIFY_SERVICE_SID": "",
+        "LOGIN_FAKE_CODE": "123456",
     }
 )
 

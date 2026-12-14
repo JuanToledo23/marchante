@@ -21,6 +21,8 @@ export const SWITCH_CONTROL_URL = `http://127.0.0.1:${SWITCH_CONTROL_PORT}`;
 
 export const E2E_DATABASE = "marchante_e2e";
 export const ADMIN_TOKEN = "e2e-admin-token";
+/** The fake login verifier's code (no SMS is ever sent in tests). */
+export const LOGIN_FAKE_CODE = "246810";
 export const PEY_API_KEY = "e2e-pey-api-key";
 /** The demo stall the home page links to (SPEC 04 section 4.2). Created by home.spec. */
 export const DEMO_STALL_PUBLIC_ID = "e2eDEMO1";
@@ -42,4 +44,10 @@ export const backendEnv: Record<string, string> = {
   RECONCILE_INTERVAL_SECONDS: "2",
   DEMO_STALL_PUBLIC_ID,
   DEMO_CAJA_TOKEN,
+  // Tests never reach Twilio, whatever .env says: these beat .env (pydantic
+  // reads the environment first), and the fake verifier accepts only this code.
+  TWILIO_ACCOUNT_SID: "",
+  TWILIO_AUTH_TOKEN: "",
+  TWILIO_VERIFY_SERVICE_SID: "",
+  LOGIN_FAKE_CODE,
 };
