@@ -1570,3 +1570,86 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   string. Below one centavo nothing is shown at all. From $10 up the estimate
   is shown, written in the WhatsApp report and spoken in whole pesos (half
   up), below $10 with centavos, so "cerca de" never reads as false precision.
+
+## N. Stage 9 (owner login with cell phone and SMS code)
+
+- **ADR-37, the owner logs in; Cajas keep "the link is the key".** ADR-13
+  made the owner's private link the key to the panel. A link is easy to
+  forward, lands in chat histories, and is lost with the phone. For owners
+  only, a stall with an owner phone (`stalls.owner_id`) now opens with that
+  phone and an SMS code at `/entrar`, and the panel lives at
+  `/mi-puesto/{public_id}`. The same flow from any phone is the recovery. The
+  owner link of such a stall answers **410** on every owner endpoint with no
+  stall data (`{"message", "moved_to"}`); `moved_to` is only filled in when the
+  request already holds that stall's owner session, so the page can go
+  straight to the panel. A stall without an owner phone works exactly as
+  before, so nothing breaks on deploy and the admin moves stalls one by one.
+  Worker Cajas stay link-based: a worker's phone must work without a login,
+  and the owner already switches Cajas off or deletes them (SPEC 06). The demo
+  stall is never linked. Both doors use the same endpoints and the same page:
+  `app.owner.owner_route` registers each owner endpoint under
+  `/api/owner/{owner_token}` and `/api/mi-puesto/{public_id}`, and
+  `resolve_owner_stall` picks the door from the path parameter, so there is
+  one implementation of Ventas, Pilón and Celulares. The session door is
+  checked by `stalls.owner_id = session owner`; anything else is 404, the same
+  answer as a stall that does not exist. "Registered" means an owner with that
+  phone owns at least one stall: an owner whose last stall was unlinked gets
+  "no registrado", never an empty panel.
+- **ADR-38, "no registrado" is said plainly.** An unknown number gets "Este
+  número no está registrado. Pídele ayuda a quien te instaló Marchante." This
+  tells whoever types a number whether it belongs to an owner (enumeration).
+  The trade is deliberate: market vendors of any schooling need to know why
+  no SMS arrived, and a vague "if the number is registered you will get a
+  code" leaves them waiting. The cost side is protected because no SMS is
+  sent for an unknown number (the verifier is never called), and enumeration
+  is bounded by the per-address limit, where every attempt counts, registered
+  or not (10 per hour). Knowing a number is an owner's gives nothing without
+  the code sent to that phone.
+- **ADR-39, the session.** 32 random bytes (`secrets.token_urlsafe(32)`) in a
+  cookie `marchante_owner`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`,
+  `Max-Age` 90 days. Only its SHA-256 is stored (`owner_sessions.token_hash`),
+  so a database leak does not hand out sessions. Fixed 90-day life, no sliding
+  renewal: simple to reason about, and logging in again is the same 30-second
+  flow. Logout revokes the row (`revoked_at`) and clears the cookie. Because
+  the cookie travels on its own, every state-changing request it authorizes
+  (`PUT/POST/PATCH/DELETE /api/mi-puesto/…`) and every `POST /api/entrar/…`
+  must carry `Origin` equal to `APP_BASE_URL` (a missing Origin is refused
+  too); `SameSite=Lax` already blocks most cross-site writes, the Origin check
+  closes the rest. Rate limits on "Mandarme el código" are checked in the
+  database (`login_code_requests`) before the verifier is called: per phone 3
+  per 15 minutes, 6 per 24 hours and 60 seconds between two; per address 10
+  per hour. A request is recorded before the provider is called, so a failed
+  send still counts. The 5 code checks per phone per 15 minutes are counted in
+  process memory (`app.owner_auth.CheckLimiter`), like the admin limiter
+  (ADR-8, one process): a restart forgets them, and Twilio keeps its own limit
+  per verification. The session page's web manifest
+  (`/api/mi-puesto/{id}/manifest.webmanifest`) needs no session, because
+  browsers fetch manifests without cookies; it holds no stall data, only the
+  page's own path, and is 404 unless the stall has an owner. `/entrar` and
+  `/mi-puesto/` are `noindex` and `no-store`; the service worker caches only
+  the `/mi-puesto/{id}` shell, never `/entrar` or any `/api/` answer.
+- **ADR-40, Twilio Verify over its REST API, no SDK.** Twilio Verify keeps the
+  codes, their expiry (10 minutes) and its own fraud limits, so Marchante
+  stores no code at all. Two calls with httpx, the client already used for
+  pey: `POST /v2/Services/{sid}/Verifications` (`To`, `Channel=sms`,
+  `Locale=es`) and `POST /v2/Services/{sid}/VerificationCheck` (`To`,
+  `Code`; approved when `status == "approved"`), HTTP Basic with the account
+  SID and auth token. Checked against Twilio's Verify docs on 2026-12-14; they
+  match. A check answering 404 means Twilio no longer has the verification
+  (expired, already approved, or maximum checks reached): the page says "El
+  código ya venció. Pide uno nuevo." A 429 from Twilio becomes "Muchos
+  intentos…"; anything else, "No pudimos mandar el mensaje…". The SDK would
+  add a large dependency for two form posts. The verifier sits behind a small
+  interface (`app.verifier`): Twilio when all three `TWILIO_*` variables are
+  set; a fake that sends nothing and accepts exactly `LOGIN_FAKE_CODE` only
+  when that is set and no Twilio variable is; otherwise none, and the login
+  endpoints answer 503 while the rest of the app runs. Logs show only the last
+  four digits of a phone and never a code.
+
+### N.1 Could not verify
+
+- A real SMS through Twilio (no real SMS is sent by the tests or during
+  development); the Spanish wording of Twilio's own SMS template.
+- `autocomplete="one-time-code"` filling the code from the SMS on real
+  Android and iPhone keyboards.
+- The login and the session page installed as an app on a real phone.

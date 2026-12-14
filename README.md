@@ -38,6 +38,9 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   que abre aunque no haya internet y dice «Sin conexión».
 - **Etapa 7** (`SPEC_07_identidad.md`): la identidad visual, «rótulo de
   mercado», en todas las pantallas, sin cambiar cómo funciona nada.
+- **Etapa 9** (`SPEC_09_marchante_entrar_con_celular.md`): el dueño entra a
+  su puesto con su número de celular y un código por SMS, en lugar del enlace
+  secreto. Las Cajas siguen con su enlace.
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
@@ -234,11 +237,51 @@ Los enlaces de la Caja y del dueño son llaves dentro de la dirección. Por eso:
   servidor lo rechaza (sin decir de qué puesto es) y corta su conexión al
   momento. El enlace del dueño se puede renovar desde `/admin`.
 - El service worker solo se registra desde la Caja y la página del dueño y
-  nunca toca la API, el flujo en vivo, los manifiestos, los webhooks,
-  `/admin` ni las páginas públicas.
+  nunca toca la API (tampoco la de entrar ni los datos del dueño), el flujo en
+  vivo, los manifiestos, los webhooks, `/admin`, `/entrar` ni las páginas
+  públicas.
+- La sesión del dueño es una cookie `HttpOnly`, `Secure` y `SameSite=Lax`; la
+  base de datos solo guarda su huella SHA-256. Una sesión solo llega a los
+  puestos de su dueño (cualquier otro es 404), y todo cambio con ella, y todo
+  `POST` de `/api/entrar`, exige que el encabezado `Origin` sea
+  `APP_BASE_URL`. Los logs nunca muestran un número completo (solo los últimos
+  4 dígitos) ni un código.
 - Tras 10 tokens de administrador equivocados en 10 minutos desde una misma
   dirección, `/api/admin` responde 429 durante 10 minutos. El token se compara
   en tiempo constante.
+
+## Entrar con tu celular
+
+Un puesto al que el administrador le puso **Celular del dueño** (en `/admin`)
+ya no se abre con el enlace del dueño: el dueño entra en `/entrar`.
+
+1. «Entra a tu puesto»: escribe su número de 10 dígitos y toca **Mandarme el
+   código**.
+2. Le llega un SMS con 6 números (Twilio Verify). Lo escribe y toca
+   **Entrar**. Si no llega, puede pedir otro al pasar 60 segundos, o cambiar el
+   número.
+3. Entra directo a su puesto (`/mi-puesto/{id}`: Ventas, Pilón y Celulares,
+   la misma página de siempre). Si tiene varios puestos, elige uno de la
+   lista.
+
+La sesión dura 90 días en ese celular, sin renovarse sola. Abajo de la página
+está **Cerrar sesión en este celular**. Si pierde el celular, entra igual
+desde otro.
+
+- El enlace del dueño de un puesto con celular ya no muestra nada del puesto:
+  dice «Este puesto ahora se abre con tu celular.» con **Entrar con mi
+  celular**, o lleva directo al puesto si ese celular ya entró.
+- **Quitar celular** en `/admin` hace que el enlace del dueño vuelva a servir.
+- Un número que no está registrado recibe «Este número no está registrado.
+  Pídele ayuda a quien te instaló Marchante.» y no se manda ningún SMS
+  (`DECISIONS.md`, ADR-38).
+- Límites: por número, 3 códigos cada 15 minutos, 6 al día y uno por minuto;
+  por dirección de internet, 10 por hora; 5 intentos de código por número
+  cada 15 minutos.
+- Las Cajas, las páginas públicas y el puesto de demostración no cambian.
+
+En local, con `LOGIN_FAKE_CODE=123456` en `.env` y sin las variables de
+Twilio, no se manda ningún SMS y el código es ese.
 
 ## Celulares: una Caja por trabajador
 
@@ -552,6 +595,11 @@ en `DECISIONS.md`.
   semana, este mes y este año.
 - La pantalla de Ventas se actualiza cada 30 segundos, no al instante como la
   Caja.
+- Los 5 intentos de código por número se cuentan en la memoria del servidor:
+  un reinicio los olvida (Twilio mantiene su propio límite por código).
+- Un dueño no ve en qué celulares tiene la sesión abierta ni la puede cerrar
+  a distancia; quitar su celular en `/admin` le quita el acceso a ese puesto
+  al momento.
 - La recuperación de pagos depende de que la API de pey responda; si falla,
   espera y reintenta sola. pey no documenta un límite numérico de llamadas,
   solo un error de «límite alcanzado», que hace esperar a la recuperación.
@@ -567,6 +615,9 @@ reutilizó código de otros proyectos. Lo que sí es de terceros:
 - CoDi, el esquema de cobros de Banco de México, a través de pey.
 - [Fly.io](https://fly.io): el servidor y la base de datos PostgreSQL
   administrada.
+- [Twilio Verify](https://www.twilio.com/docs/verify): manda por SMS el código
+  con el que el dueño entra a su puesto (su API REST, sin la biblioteca de
+  Twilio).
 - WhatsApp (`wa.me`) solo cuando el celular no tiene menú de compartir.
 - [ElevenLabs](https://elevenlabs.io): la voz del Chalán se generó con su
   texto a voz (**voz generada con inteligencia artificial**), voz «JavierVite -

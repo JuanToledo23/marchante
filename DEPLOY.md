@@ -120,6 +120,24 @@ fly secrets set -a marchante --stage \
 ```
 
 `PEY_WEBHOOK_SECRET` is set in step 5, after the webhook exists in pey's portal.
+
+**Owner login by SMS (SPEC 09).** Three more secrets, from the Twilio Console
+(Account info: Account SID and Auth Token; Verify → Services: the Service SID,
+which starts with `VA`). Set all three, or none:
+
+```bash
+fly secrets set -a marchante --stage \
+  TWILIO_ACCOUNT_SID='<AC...>' \
+  TWILIO_AUTH_TOKEN='<auth token>' \
+  TWILIO_VERIFY_SERVICE_SID='<VA...>'
+```
+
+Without them the app runs normally and `/entrar` answers "No pudimos mandar el
+mensaje…" (503); owner links of stalls without a phone keep working.
+**Never set `LOGIN_FAKE_CODE` on Fly.** It is for local use only: with the
+Twilio values empty it accepts that fixed code and sends no SMS. The session
+cookie is checked against `APP_BASE_URL` (Origin header), so it must be the
+exact public URL.
 Until then every webhook is rejected with 401, which is the safe default.
 
 Check what is set (this shows names only, not values):
@@ -129,7 +147,8 @@ fly secrets list -a marchante
 ```
 
 Expected: `ADMIN_TOKEN`, `APP_BASE_URL`, `DATABASE_URL`, `PAYER_FINGERPRINT_PEPPER`,
-`PEY_API_KEY`.
+`PEY_API_KEY`, and, for the owner login, `TWILIO_ACCOUNT_SID`,
+`TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`.
 
 ## 5. Deploy
 
@@ -172,6 +191,11 @@ make deploy
 Each deploy runs pending migrations first (`release_command`). Stage 2's
 migration (`0002`) only adds columns and a table; existing stalls get their
 owner link and the default pilón rule (every 5 purchases).
+
+Stage 9's migration (`0005`) only adds three tables (`owners`,
+`owner_sessions`, `login_code_requests`) and a nullable `stalls.owner_id`;
+every existing owner link keeps working until a phone is linked to its stall
+in `/admin`. Its downgrade drops exactly those.
 
 `RECONCILE_INTERVAL_SECONDS` (payment recovery, default 300 seconds) is a
 plain setting in `fly.toml` `[env]`, not a secret. `0` turns recovery off.
