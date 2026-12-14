@@ -28,3 +28,6 @@ frontend/e2e-artifacts/
 .DS_Store
 .idea/
 .vscode/
+
+# SPEC 11 screen captures (before/after), never committed
+ui_review/

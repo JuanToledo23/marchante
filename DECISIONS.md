@@ -1855,3 +1855,47 @@ things are taken: the "Marchante" wordmark and the green square with the M.
     holder, bank and last 4 digits again, the request answers with the
     stored state, without calling pey or using an attempt. The ADR-47 risk
     of a lost pey answer *before* the commit remains.
+- **ADR-49, owner navigation: a four-item bar with "Inicio" as the
+  default; /admin as list, detail and form screens (SPEC 11).** The owner
+  page had three section buttons plus shortcuts, the checklist, "Ayuda" and
+  logout stacked above every section, and a sticky "Guardado" bar that sat
+  over the last lines of the pilón card. Now:
+  - *Inicio holds everything that is not a section.* Status, "Ver mi
+    cartel" / "Abrir mi Caja", "Para empezar", "Ayuda" and logout appear
+    once, on Inicio, which is the default (`#inicio/…`; an unknown hash also
+    opens it). Old links to `#ventas/…`, `#pilon/…`, `#celulares/…` still
+    open their section. The bar is a `nav` of toggle buttons
+    (`aria-pressed`), as before, fixed at the bottom of a phone with its
+    height and the safe area reserved, sticky at the top from 768 px.
+    Sections stay mounted (hidden), so each keeps its state.
+  - *No bar while the stall cannot charge.* Review and error share one
+    screen (status, "Mientras tanto" with the one example, pilón without
+    its own example, Ayuda and logout). The error screen gains the pilón
+    card and the logout link it lacked; "Intentar con otra CLABE" moves
+    into the status card. `none` keeps the bank form (SPEC 10).
+  - *"Guardado" is inline.* It sits inside the pilón card under the rule
+    sentence, in a line whose room is always reserved: it can never cover
+    content and the card does not jump.
+  - *"Cambiar de puesto"* reuses `/entrar`, which already lists "Tus
+    puestos" for a logged-in owner with several stalls; the owner page asks
+    `GET /api/entrar/sesion` (already public to the session) to know
+    whether to show it. No backend change.
+  - */admin screens in the URL hash* (`#`, `#nuevo`, `#puesto/{id}`), so
+    the browser's back button works and the search text, kept in the page,
+    survives going to a stall and back. The token stays in sessionStorage
+    as before. "Panel del dueño" is listed only without an owner phone
+    (with one, the owner link only points to /entrar), and no link at all
+    for a stall that cannot charge, as SPEC 11 asks; "Renovar enlace del
+    dueño" shows only without an owner phone. The phone is masked on the
+    list and shown whole on the stall's screen, where it can be changed.
+  - *"Ayuda" for every owner,* legacy stalls and the not-yet-charging
+    screens included, still hidden when `SUPPORT_WHATSAPP_E164` is unset.
+  - *Tests never reach Twilio.* A capture run for this pass picked up the
+    developer `.env`'s Twilio values (they take precedence over
+    `LOGIN_FAKE_CODE`) and asked Twilio for a code; the send failed. pytest's
+    conftest and `frontend/e2e/env.ts` now force `TWILIO_*` empty and set
+    `LOGIN_FAKE_CODE`; process environment beats `.env`, and
+    `test_verifier_overrides.py` checks it.
+  - *Rejected:* real routes (`/admin/puesto/…`) would need new server
+    routes and robots/CSP review for no gain; a hamburger menu hides the
+    sections from people who do not know to look for it.
