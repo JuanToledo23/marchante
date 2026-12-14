@@ -1410,18 +1410,23 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   …) now point at the palette, so no screen's structure changed. There is no
   dark theme and none was added. Web manifests and the theme-color meta use
   verde profundo (#326a51) and crema (#f8f1df).
-- **ADR-33, the font: Atkinson Hyperlegible Next, self-hosted.** Designed
-  for low-vision readers (distinct letter and digit shapes, including a
-  slashed zero, which is its normal zero). License: SIL Open Font License
-  1.1 (checked in the package's `LICENSE`). From the npm package
-  `@fontsource/atkinson-hyperlegible-next` 5.3.1; `src/fonts.css` declares
-  only the Latin subset, WOFF2 only, weights 400, 700 and 800 (extra-bold for
-  amounts), `font-display: swap`, with the previous system stack as fallback.
-  Vite bundles the three files (about 12 KB each) into `/assets/` with hashed
-  names, so the service worker's existing rule for hashed build files covers
-  them and nothing else is precached. The CSP already allowed
-  `font-src 'self'` and `img-src 'self'`; it is unchanged. Tabular figures
-  stay on for amounts, as before.
+- **ADR-33, the font: Source Sans 3, self-hosted** (Atkinson Hyperlegible
+  Next until L2). Atkinson draws its zero with a slash and its Fontsource
+  files carry no plain-zero alternate (their only OpenType features are
+  `ccmp`, `frac`, `locl`, `pnum`, `tnum`; glyphs `zero` and `zero.tf`), and a
+  slashed zero confuses people in amounts such as $100. Source Sans 3 is a
+  sturdy humanist sans with a plain zero, a tailed `l` and a flagged `1`
+  (I, l and 1 stay distinct), and tabular figures by default. License: SIL
+  Open Font License 1.1 (checked in the package's `LICENSE` and
+  `package.json`; © 2023 Adobe, Reserved Font Name "Source", from the font's
+  own name table). From the npm package `@fontsource/source-sans-3` 5.3.2;
+  `src/fonts.css` declares only the Latin subset, WOFF2 only, weights 400,
+  700 and 800 (extra-bold for amounts), `font-display: swap`, with the
+  previous system stack as fallback. Vite bundles the three files (about
+  15 KB each) into `/assets/` with hashed names, so the service worker's
+  existing rule for hashed build files covers them and nothing else is
+  precached. The CSP already allowed `font-src 'self'` and `img-src 'self'`;
+  it is unchanged. Tabular figures stay on for amounts, as before.
 - **ADR-34, the poster works in black and white.** Text on the printed
   poster stays black on white (the existing test that every text is
   `rgb(0, 0, 0)` in print still passes). The frame (a green border with an
@@ -1493,7 +1498,9 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   (`/assets/wordmark…webp`); scripts, stylesheets and frames stay forbidden.
 - **K9. Line height of the poster's name** went from 1.1 to 1.25: with
   Atkinson's taller accents (Á, Ó) the existing "nothing is cut off" check
-  measured overflow at 1.1.
+  measured overflow at 1.1. With Source Sans 3 (L2) it also has
+  `padding-block: 0.1em`: that font's line box is 1.42 em tall, so at 1.25
+  the first and last lines stuck out of the element by about 0.09 em.
 - **K10. QR decoding in tests** uses `jsqr` (Apache-2.0), a development
   dependency loaded only into a blank test page, never into the app.
 - **K11. The QR page** keeps its layout (no wordmark): the spec asks only
@@ -1530,8 +1537,11 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   against the compressed server). A static file keeps the same `ETag` in
   both encodings; browsers key their caches on `Vary`, so this is harmless
   here.
+- **L2, a plain zero.** See ADR-33: the font is now Source Sans 3.
 
 ### L.1 Could not verify
 
 - Compression through Fly's proxy and on real phones (checked against
   uvicorn locally and in the end-to-end suite only).
+- Source Sans 3 on paper and on low-end Android screens; the printed poster
+  was checked as a PDF only (one Letter page, QR decodes).

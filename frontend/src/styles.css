@@ -40,7 +40,7 @@
   --line: var(--linea);
   --focus: #1d4ed8;
   color-scheme: light;
-  font-family: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+  font-family: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
   font-size: 18px;
   line-height: 1.4;
@@ -835,7 +835,7 @@ button {
 .period-button {
   padding: 0.25rem 0;
   min-width: 0;
-  letter-spacing: -0.01em; /* "Semana" in Atkinson, a quarter of 360 px */
+  letter-spacing: -0.01em; /* "Semana" fits a quarter of 360 px */
   font-size: 1rem; /* 18 px: "Semana" fits a quarter of 360 px */
   font-weight: 700;
 }
@@ -1449,7 +1449,9 @@ a.button-link {
 
 .poster-name {
   font-size: 2.25rem;
-  line-height: 1.25; /* Atkinson's accents (Á, Ó) need more than 1.1 */
+  line-height: 1.25; /* accents on capitals (Á, Ó) need more than 1.1 */
+  /* Source Sans 3's line box is 1.42 em tall: room for the first and last lines. */
+  padding-block: 0.1em;
   overflow-wrap: anywhere;
 }
 

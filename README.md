@@ -328,8 +328,8 @@ dejar de ser fácil para cualquiera:
 - **Las letras de rótulo solo existen como imagen**: el letrero «Marchante»
   (naranja, contorno amarillo, sombra verde) y el ícono de la app (la M en un
   cuadro verde). Todo lo demás, nombres de puesto y montos incluidos, va en
-  una sola letra clara, **Atkinson Hyperlegible Next**, servida desde el
-  propio sitio.
+  una sola letra clara, **Source Sans 3** (con el cero sin barra), servida
+  desde el propio sitio.
 - **Cinco colores**: naranja mamey, amarillo cálido, verde profundo, crema y
   negro. Texto negro sobre crema; botones verdes con letra crema; el momento
   del pilón, amarillo con letras negras. El naranja nunca es texto (no tiene
@@ -584,11 +584,10 @@ React Router y qrcode.react. Para construir y probar: Vite, TypeScript,
 Vitest, Playwright, axe-core (`@axe-core/playwright`) y jsQR (lee el QR del
 cartel en las pruebas).
 
-**Fuente:** [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next)
-(© The Atkinson Hyperlegible Next Project Authors), con licencia **SIL Open
-Font License 1.1**, instalada
-desde el paquete `@fontsource/atkinson-hyperlegible-next` y servida desde el
-propio sitio.
+**Fuente:** [Source Sans 3](https://github.com/adobe-fonts/source-sans)
+(© 2023 Adobe, nombre reservado «Source»), con licencia **SIL Open Font
+License 1.1**, instalada desde el paquete `@fontsource/source-sans-3` y
+servida desde el propio sitio.
 
 **Marca:** el letrero «Marchante» y el ícono de la app salen de una imagen
 generada con Google Gemini (**imagen generada con inteligencia artificial**),

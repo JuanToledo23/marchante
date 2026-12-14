@@ -147,7 +147,7 @@ test("the font and the brand images come from this site, under the unchanged pol
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
-    expect(await page.evaluate(() => document.fonts.check("700 20px 'Atkinson Hyperlegible Next'")), path).toBe(true);
+    expect(await page.evaluate(() => document.fonts.check("700 20px 'Source Sans 3'")), path).toBe(true);
     const csp = (await request.get(APP_URL + path)).headers()["content-security-policy"];
     expect(csp, path).toContain("font-src 'self'");
     expect(csp, path).toContain("img-src 'self'");
@@ -155,6 +155,6 @@ test("the font and the brand images come from this site, under the unchanged pol
   }
   expect(fonts.length, "font files requested").toBeGreaterThan(0);
   for (const url of [...fonts, ...images]) expect(new URL(url).origin, url).toBe(origin);
-  for (const url of fonts) expect(url).toMatch(/\/assets\/atkinson-hyperlegible-next-latin-(400|700|800)-normal-[\w-]+\.woff2$/);
+  for (const url of fonts) expect(url).toMatch(/\/assets\/source-sans-3-latin-(400|700|800)-normal-[\w-]+\.woff2$/);
   expect(images.some((url) => /\/assets\/wordmark-[\w-]+\.webp$/.test(url)), "the wordmark loaded").toBe(true);
 });

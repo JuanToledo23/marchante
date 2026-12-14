@@ -77,7 +77,7 @@ describe("brand assets", () => {
     const sources = [...fonts.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
     expect(sources).toHaveLength(3);
     for (const src of sources) {
-      expect(src).toMatch(/^@fontsource\/atkinson-hyperlegible-next\/files\/atkinson-hyperlegible-next-latin-(400|700|800)-normal\.woff2$/);
+      expect(src).toMatch(/^@fontsource\/source-sans-3\/files\/source-sans-3-latin-(400|700|800)-normal\.woff2$/);
     }
     expect(fonts).not.toMatch(/https?:/);
     expect(fonts.match(/font-display: swap;/g)).toHaveLength(3);
