@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     # Local use and tests only, never in production: accept exactly this code and
     # send no SMS. Ignored when any Twilio value is set.
     login_fake_code: str = ""
+    # SPEC 10: the "Ayuda" button's WhatsApp number, digits only (e.g. 52XXXXXXXXXX).
+    # Empty hides the button. Public on purpose (GET /api/public/config).
+    support_whatsapp_e164: str = ""
 
     @property
     def async_database_url(self) -> str:

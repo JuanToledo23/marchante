@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from standardwebhooks import Webhook, WebhookVerificationError
 
+from app import pey_client, signup
 from app.broadcaster import broadcaster
 from app.config import get_settings
 from app.db import get_sessionmaker
@@ -27,6 +28,9 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 QR_PAYMENT_EVENT = "codi.qr.payment_received"
+# SPEC 10: sent when a registered bank account becomes ACTIVE (docs.pey.mx,
+# webhooks/bank-account/updated). Its payload is never trusted for the status.
+BANK_ACCOUNT_EVENT = "bank.account.updated"
 
 
 def _remote_ip(request: Request) -> str | None:
@@ -77,6 +81,9 @@ async def pey_webhook(request: Request) -> JSONResponse:
 
     webhook_id = headers["webhook-id"][:255]
     try:
+        bank_event = _bank_account_event(raw)
+        if bank_event is not None:
+            return await _process_bank_account(webhook_id, bank_event, received_at, sorted(headers))
         return await _process(webhook_id, raw, received_at, sorted(headers))
     except Exception as exc:
         # 8. Nothing was committed (single transaction), so pey's retry can succeed.
@@ -88,6 +95,57 @@ async def pey_webhook(request: Request) -> JSONResponse:
             "".join(traceback.format_tb(exc.__traceback__)),
         )
         return _status("error", 500)
+
+
+def _bank_account_event(raw: bytes) -> str | None:
+    """The `bankAccountId` of a bank.account.updated event ("" if it has none),
+    or None for any other event."""
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or body.get("type") != BANK_ACCOUNT_EVENT:
+        return None
+    account_id = body.get("bankAccountId")
+    return str(account_id)[:64] if isinstance(account_id, (str, int)) and str(account_id) else ""
+
+
+async def _process_bank_account(
+    webhook_id: str, account_id: str, received_at: datetime, header_names: list[str]
+) -> JSONResponse:
+    """Record the event (idempotent on webhook-id), then ask pey for the account's
+    real status (GET /bank-account/{id}). The payload's codiStatus, name and CLABE
+    are never used or stored: only the type and the account id are kept."""
+    async with get_sessionmaker()() as session, session.begin():
+        stall_id = None
+        if account_id:
+            stall_id = await session.scalar(select(Stall.id).where(Stall.pey_bank_account_id == account_id))
+        event_id = await session.scalar(
+            pg_insert(WebhookEvent)
+            .values(
+                webhook_id=webhook_id,
+                event_type=BANK_ACCOUNT_EVENT,
+                received_at=received_at,
+                payload_redacted={"type": BANK_ACCOUNT_EVENT, "bankAccountId": account_id},
+                header_names=header_names,
+                status="processed" if stall_id is not None else "unmatched",
+            )
+            .on_conflict_do_nothing(index_elements=[WebhookEvent.webhook_id])
+            .returning(WebhookEvent.id)
+        )
+    if event_id is None:
+        log.info("pey webhook %s already received", webhook_id)
+        return _status("already_received")
+    if stall_id is None:
+        log.info("pey webhook %s: bank account not ours", webhook_id)
+        return _status("unmatched")
+    try:
+        await signup.refresh_bank_status(stall_id)
+    except pey_client.PeyError as exc:
+        # Recorded; the recovery loop asks pey again on its next pass.
+        log.warning("pey webhook %s: bank status check failed (%s); left to the recovery loop", webhook_id, exc)
+    log.info("pey webhook %s: bank account of stall %s checked", webhook_id, stall_id)
+    return _status("processed")
 
 
 async def _process(

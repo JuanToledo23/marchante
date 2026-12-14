@@ -140,3 +140,8 @@ def bank_name_for(code: object) -> str | None:
     if len(normalized) == 5:
         return _BANXICO_INSTITUTIONS.get(normalized) or _BY_THREE_DIGITS.get(normalized[-3:])
     return _BY_THREE_DIGITS.get(normalized)
+
+
+def clabe_prefix_names() -> dict[str, str]:
+    """3-digit CLABE prefix -> bank name, for the CLABE field (SPEC 10)."""
+    return dict(sorted(_BY_THREE_DIGITS.items()))

@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import session_dep
 from app.models import PILON_EVERY_MAX, PILON_EVERY_MIN, Stall
 from app.owner_auth import owner_from_cookie, stall_for_owner_request
+from app.signup import owner_extras, refresh_for_owner, utc_now
 from app.stalls import NOT_FOUND
 from app.webmanifest import manifest_response
 
@@ -122,7 +123,9 @@ async def resolve_owner_stall(request: Request, session: AsyncSession, *, for_up
 @owner_route(router, "GET")
 async def owner_stall(request: Request, session: Annotated[AsyncSession, Depends(session_dep)]) -> dict[str, Any]:
     stall = await resolve_owner_stall(request, session)
-    return {"name": stall.name, "pilon": settings_out(stall)}
+    # SPEC 10: a stall whose account is in review asks pey at most once a minute.
+    await refresh_for_owner(session, stall)
+    return {"name": stall.name, "pilon": settings_out(stall), **await owner_extras(session, stall)}
 
 
 @router.get(TOKEN_PREFIX + "/manifest.webmanifest")
@@ -158,5 +161,7 @@ async def update_pilon(
     stall.pilon_every = settings.every
     stall.pilon_say_progress = settings.say_progress
     stall.pilon_min_centavos = settings.min_centavos
+    if stall.pilon_saved_at is None:  # checklist row "Tu pilón" (SPEC 10)
+        stall.pilon_saved_at = utc_now()
     await session.commit()
     return settings_out(stall)

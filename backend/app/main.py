@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, devices, owner, owner_auth, public, stalls, summary, webhooks
+from app import admin, devices, owner, owner_auth, public, signup, stalls, summary, webhooks
 from app.compression import CompressText
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
@@ -87,6 +87,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(stalls.router)
     app.include_router(owner_auth.router)
+    app.include_router(signup.router)
     app.include_router(owner.router)
     app.include_router(summary.router)
     app.include_router(devices.router)

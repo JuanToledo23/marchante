@@ -2,7 +2,11 @@
 
 GET /api/public/demo   the demo stall's Caja and QR paths, when one is configured
 GET /api/public/site   the site's public host, printed on the QR page and poster
+GET /api/public/config the "Ayuda" WhatsApp number, or null (SPEC 10)
+GET /api/public/bancos bank names by CLABE prefix, for the CLABE field (SPEC 10)
 """
+
+import re
 
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -11,6 +15,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.banks import clabe_prefix_names
 from app.config import get_settings
 from app.db import session_dep
 from app.models import Device, Stall
@@ -52,3 +57,19 @@ async def site() -> dict[str, str]:
     """Host of APP_BASE_URL, for "Aviso de privacidad: {host}/privacidad" on paper."""
     base = get_settings().app_base_url
     return {"host": urlsplit(base).netloc or base}
+
+
+_WHATSAPP_NUMBER = re.compile(r"[0-9]{8,15}")
+
+
+@router.get("/config")
+async def config() -> dict[str, Any]:
+    """SUPPORT_WHATSAPP_E164, digits only; anything else counts as not set."""
+    number = get_settings().support_whatsapp_e164.strip().removeprefix("+")
+    return {"support_whatsapp": number if _WHATSAPP_NUMBER.fullmatch(number) else None}
+
+
+@router.get("/bancos")
+async def banks() -> dict[str, str]:
+    """The bank table (`app.banks`) keyed by the first 3 digits of a CLABE."""
+    return clabe_prefix_names()

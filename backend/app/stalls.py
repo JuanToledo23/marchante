@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.broadcaster import REVOKED, broadcaster
 from app.config import get_settings
 from app.db import get_sessionmaker, session_dep
-from app.models import Device, Payment, Stall
+from app.models import Device, Payment, Stall, can_charge
 from app.serializers import iso, payment_event
 from app.webmanifest import manifest_response
 
@@ -40,6 +40,9 @@ REPLAY_WINDOW = timedelta(hours=24)
 NOT_FOUND = "Puesto no encontrado"
 # A switched-off or deleted device. The Caja recognizes it by the 403 status.
 NO_ACCESS = "Este celular ya no tiene acceso."
+# SPEC 10: a self-registered stall whose account is not active has no cartel,
+# QR page or Caja. 409, so the pages can tell it from an unknown stall.
+NOT_READY = "Tu puesto todavía no puede cobrar."
 # `devices.last_seen_at` is written when a stream connects and then at most this
 # often while it stays connected, never on every request.
 LAST_SEEN_EVERY_SECONDS = 60.0
@@ -68,6 +71,8 @@ async def device_by_token(session: AsyncSession, caja_token: str) -> tuple[Devic
     device, stall = row
     if not device_usable(device):
         raise HTTPException(status_code=403, detail=NO_ACCESS)
+    if not can_charge(stall):
+        raise HTTPException(status_code=409, detail=NOT_READY)
     return device, stall
 
 
@@ -95,6 +100,8 @@ async def public_stall(
     stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
     if stall is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND)
+    if not can_charge(stall):
+        raise HTTPException(status_code=409, detail=NOT_READY)
     # Public: the QR page and the poster. Only these fields, never a token.
     # SPEC 04 section 4.3 lists name, QR, holder, pilón on and N; the minimum
     # purchase is added so a poster never promises a pilón for purchases that do

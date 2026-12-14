@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.broadcaster import broadcaster
 from app.db import session_dep
-from app.models import DEVICES_MAX, Device, Stall
+from app.models import DEVICES_MAX, Device, Stall, can_charge
 from app.owner import owner_route, resolve_owner_stall
 from app.serializers import iso
 
@@ -31,6 +31,8 @@ router = APIRouter()
 
 LIMIT_REACHED = "Máximo 5 celulares. Borra uno para agregar otro."
 DEVICE_NOT_FOUND = "Celular no encontrado"
+# SPEC 10: no Caja before the stall's account is active.
+NOT_READY = "Tu puesto todavía no puede cobrar."
 # `devices.number` is a PostgreSQL integer: anything outside this range is 422,
 # never a database error.
 DeviceNumber = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -83,6 +85,9 @@ async def add_device(request: Request, session: Annotated[AsyncSession, Depends(
     # Lock the stall row: concurrent adds for one stall run one after another,
     # so the limit and the next number are read and written atomically.
     stall = await resolve_owner_stall(request, session, for_update=True)
+    if not can_charge(stall):
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=NOT_READY)
     live = await session.scalar(
         select(func.count()).select_from(Device).where(Device.stall_id == stall.id, Device.deleted_at.is_(None))
     )

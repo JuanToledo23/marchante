@@ -37,7 +37,15 @@ async def stored_rule(stall_id: int) -> dict:
 async def test_read(client, stall_id):
     resp = await client.get(f"/api/owner/{OWNER}")
     assert resp.status_code == 200
-    assert resp.json() == {"name": "Pollería Doña Mari", "pilon": DEFAULTS}
+    # SPEC 10 adds the bank account; a legacy stall has no checklist.
+    assert resp.json() == {
+        "name": "Pollería Doña Mari",
+        "pilon": DEFAULTS,
+        "public_id": "pubTEST1",
+        "can_charge": True,
+        "bank": {"status": "legacy"},
+        "checklist": None,
+    }
 
 
 async def test_valid_update_is_saved_and_returned(client, stall_id):

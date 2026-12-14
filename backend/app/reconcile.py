@@ -27,6 +27,7 @@ from app.config import get_settings
 from app.db import get_sessionmaker
 from app.intake import payment_facts, record_payment
 from app.models import Payment, Stall
+from app.signup import refresh_pending_bank_accounts
 from app.payload import parse_paid_at, parse_payment
 
 log = logging.getLogger(__name__)
@@ -115,8 +116,20 @@ class Reconciler:
             log.info("payment recovery: waiting after a pey rate limit")
             return {}
 
+        # SPEC 10: stalls whose bank account is in review ask pey for its status
+        # (an ACTIVE one gets its QR here). Never a legacy stall.
+        try:
+            await refresh_pending_bank_accounts()
+        except Exception as exc:
+            log.error("bank status pass failed: %s", type(exc).__name__)
+
         async with get_sessionmaker()() as session:
-            stalls = (await session.execute(select(Stall.id, Stall.pey_qr_id).order_by(Stall.id))).all()
+            # A stall without a QR (account not active yet) has no transactions.
+            stalls = (
+                await session.execute(
+                    select(Stall.id, Stall.pey_qr_id).where(Stall.pey_qr_id.is_not(None)).order_by(Stall.id)
+                )
+            ).all()
 
         started_at = datetime.now(UTC).timestamp()
         results: dict[int, StallResult] = {}

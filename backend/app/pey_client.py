@@ -120,3 +120,97 @@ def transactions_client(timeout_seconds: float = 15.0) -> httpx.AsyncClient:
         timeout=timeout_seconds,
         headers={"Authorization": f"Bearer {settings.pey_api_key}"},
     )
+
+
+# --- Bank accounts (SPEC 10) --------------------------------------------------------
+#
+# The full CLABE goes to pey in the request body and nowhere else: never into a
+# log line, an exception message or a return value. Error messages carry the
+# HTTP status and pey's error type only.
+
+CODI_STATUSES = ("PENDING", "PROCESSING", "ACTIVE", "ERROR")
+
+
+class PeyInvalidClabe(PeyError):
+    """pey answered 400 INVALID_CLABE (bad check digit, or a bank without CoDi)."""
+
+
+@dataclass(frozen=True)
+class BankAccountStatus:
+    id: str
+    codi_status: str
+    # Only when codi_status is ERROR. For the admin; never shown to the owner.
+    error_message: str | None = None
+
+
+def _error_type(response: httpx.Response) -> str | None:
+    try:
+        return (response.json().get("error") or {}).get("type")
+    except Exception:
+        return None
+
+
+def _status_from(data: Any, fallback_id: str | None = None) -> BankAccountStatus:
+    if not isinstance(data, dict):
+        raise PeyError("pey bank account response is not an object")
+    account_id = str(data.get("id") or fallback_id or "")
+    status = data.get("codiStatus")
+    if not account_id or status not in CODI_STATUSES:
+        raise PeyError("pey bank account response has no id or a known codiStatus")
+    message = data.get("errorMessage")
+    return BankAccountStatus(
+        id=account_id[:64],
+        codi_status=status,
+        error_message=str(message)[:500] if status == "ERROR" and message else None,
+    )
+
+
+async def register_bank_account(*, alias: str, name: str, clabe: str, entity: str = "PERSON") -> BankAccountStatus:
+    """POST /bank-account. Raises PeyInvalidClabe, PeyRateLimited or PeyError."""
+    settings = get_settings()
+    if not settings.pey_api_key:
+        raise PeyError("PEY_API_KEY is not configured")
+    body = {"alias": alias[:255], "name": name[:255], "clabe": clabe, "entity": entity}
+    try:
+        async with httpx.AsyncClient(base_url=settings.pey_api_base, timeout=20.0) as client:
+            response = await client.post(
+                "/bank-account", json=body, headers={"Authorization": f"Bearer {settings.pey_api_key}"}
+            )
+    except httpx.HTTPError as exc:
+        raise PeyError(f"request to pey failed: {type(exc).__name__}") from exc
+    if response.status_code == 429:
+        raise PeyRateLimited("pey returned HTTP 429")
+    if response.status_code not in (200, 201):
+        error_type = _error_type(response)
+        if error_type == "INVALID_CLABE":
+            raise PeyInvalidClabe("pey returned HTTP 400 (INVALID_CLABE)")
+        raise PeyError(f"pey returned HTTP {response.status_code} ({error_type or 'no error type'})")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise PeyError("pey returned a body that is not JSON") from exc
+    return _status_from(data)
+
+
+async def get_bank_account(account_id: str, *, timeout_seconds: float = 15.0) -> BankAccountStatus:
+    """GET /bank-account/{id}: its codiStatus and, for ERROR, errorMessage."""
+    settings = get_settings()
+    if not settings.pey_api_key:
+        raise PeyError("PEY_API_KEY is not configured")
+    try:
+        async with httpx.AsyncClient(base_url=settings.pey_api_base, timeout=timeout_seconds) as client:
+            response = await client.get(
+                f"/bank-account/{quote(account_id, safe='')}",
+                headers={"Authorization": f"Bearer {settings.pey_api_key}"},
+            )
+    except httpx.HTTPError as exc:
+        raise PeyError(f"request to pey failed: {type(exc).__name__}") from exc
+    if response.status_code == 429:
+        raise PeyRateLimited("pey returned HTTP 429")
+    if response.status_code != 200:
+        raise PeyError(f"pey returned HTTP {response.status_code} ({_error_type(response) or 'no error type'})")
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise PeyError("pey returned a body that is not JSON") from exc
+    return _status_from(data, account_id)

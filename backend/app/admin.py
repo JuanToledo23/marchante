@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
-from app.models import Device, Owner, OwnerSession, Stall, stall_numref_seq
+from app.models import BANK_LEGACY, Device, Owner, OwnerSession, Stall, stall_numref_seq
 from app.phones import mask, national, normalize_mx_phone
 from app.security import admin_limiter, tokens_match
 from app.serializers import iso
@@ -96,6 +96,12 @@ def stall_out(stall: Stall, owner_phone: str | None = None) -> dict[str, Any]:
         "owner_phone": national(owner_phone) if owner_phone else None,
         # The demo stall is never linked to a phone; the admin hides the field.
         "is_demo": bool(settings.demo_stall_public_id) and stall.public_id == settings.demo_stall_public_id,
+        # SPEC 10: the bank account. pey's errorMessage is for the admin only.
+        "bank_status": stall.bank_status or BANK_LEGACY,
+        "bank_error_message": stall.bank_error_message,
+        "bank_name": stall.bank_name,
+        "clabe_last4": stall.clabe_last4,
+        "has_qr": bool(stall.qr_string),
     }
 
 
@@ -119,26 +125,61 @@ async def list_stalls(session: Annotated[AsyncSession, Depends(session_dep)]) ->
     return [stall_out(stall, phone) for stall, phone in rows]
 
 
+STALL_NAME_REQUIRED = "Escribe el nombre del puesto."
+STALL_NAME_MAX = 80
+
+
+def clean_stall_name(raw: str) -> str:
+    """The stall name rule shared by the admin and self-signup (SPEC 10): 1 to 80
+    characters once trimmed."""
+    name = (raw or "").strip()
+    if not name or len(name) > STALL_NAME_MAX:
+        raise HTTPException(status_code=422, detail=STALL_NAME_REQUIRED)
+    return name
+
+
+async def next_num_ref(session: AsyncSession) -> str:
+    return num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
+
+
+async def create_stall_qr(
+    *, name: str, public_id: str, num_ref: str, bank_account_id: str | None = None
+) -> pey_client.CreatedQr:
+    """The stall's reusable, open-amount, non-expiring QR. With `bank_account_id`,
+    its payments go to that registered account (SPEC 10); without, to the API
+    key's default account (legacy and admin-created stalls)."""
+    return await pey_client.create_codi_qr(
+        concept=concept_for(name),
+        num_ref=num_ref,
+        metadata={"stall_id": public_id},
+        bank_account_id=bank_account_id,
+    )
+
+
+def new_public_id() -> str:
+    return secrets.token_urlsafe(6)  # 8 URL-safe characters
+
+
+def new_caja_token() -> str:
+    return secrets.token_urlsafe(16)  # 128 random bits; device 1's token
+
+
 @router.post("/stalls", status_code=201, dependencies=[Depends(require_admin)])
 async def create_stall(
     payload: NewStall, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    name = payload.name.strip()
-    if not name:
-        raise HTTPException(status_code=422, detail="Escribe el nombre del puesto.")
+    name = clean_stall_name(payload.name)
     holder = (payload.account_holder_name or "").strip() or None
 
-    public_id = secrets.token_urlsafe(6)  # 8 URL-safe characters
-    caja_token = secrets.token_urlsafe(16)  # 128 random bits; device 1's token
+    public_id = new_public_id()
+    caja_token = new_caja_token()
     owner_token = new_owner_token()
-    num_ref = num_ref_from_sequence(await session.scalar(select(stall_numref_seq.next_value())))
+    num_ref = await next_num_ref(session)
     await session.rollback()  # end the read transaction; nothing persisted yet
 
     # 1. Create the QR first; persist nothing unless pey succeeds.
     try:
-        qr = await pey_client.create_codi_qr(
-            concept=concept_for(name), num_ref=num_ref, metadata={"stall_id": public_id}
-        )
+        qr = await create_stall_qr(name=name, public_id=public_id, num_ref=num_ref)
     except pey_client.PeyError as exc:
         log.warning("pey QR creation failed: %s", exc)
         raise HTTPException(
@@ -147,6 +188,7 @@ async def create_stall(
         ) from exc
 
     # 2. Persist the stall and its device 1 (its first Caja link), in one transaction.
+    # Admin-created stalls charge through the API key's default account: "legacy".
     stall = Stall(
         public_id=public_id,
         caja_token=caja_token,
@@ -155,6 +197,7 @@ async def create_stall(
         account_holder_name=holder,
         pey_qr_id=qr.id,
         qr_string=qr.qr_string,
+        bank_status=BANK_LEGACY,
     )
     try:
         session.add(stall)
