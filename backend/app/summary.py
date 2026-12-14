@@ -1,6 +1,7 @@
 """The owner's numbers: what came in through Marchante in a calendar period.
 
 GET /api/owner/{owner_token}/summary?period=today|week|month|year
+GET /api/mi-puesto/{public_id}/summary?period=…   (the owner's session, SPEC 09)
 
 Periods are calendar periods in America/Mexico_City (SPEC 03 section 4.2),
 from their start to now. A payment belongs to `payments.booked_at`, the same
@@ -20,16 +21,16 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import TERMINAL_FEE_RATE
 from app.db import session_dep
-from app.owner import stall_by_owner_token
+from app.owner import owner_route, resolve_owner_stall
 from app.serializers import iso
 
-router = APIRouter(prefix="/api/owner")
+router = APIRouter()
 
 Period = Literal["today", "week", "month", "year"]
 
@@ -286,14 +287,14 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-@router.get("/{owner_token}/summary")
+@owner_route(router, "GET", "/summary")
 async def owner_summary(
-    owner_token: str,
+    request: Request,
     session: Annotated[AsyncSession, Depends(session_dep)],
     period: Annotated[Period, Query()] = "today",
 ) -> dict[str, Any]:
     # One snapshot for every query: a payment committed between two of them must
     # not give "3 pagos" next to "Clientes: 4".
     await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-    stall = await stall_by_owner_token(session, owner_token)
+    stall = await resolve_owner_stall(request, session)
     return await compute_summary(session, stall.id, stall.pilon_enabled, period, utc_now())

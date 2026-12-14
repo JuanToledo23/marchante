@@ -1,0 +1,331 @@
+"""Owner login with a cell phone and an SMS code (SPEC 09).
+
+POST /api/entrar/codigo     {phone}         send a code (rate limited)
+POST /api/entrar/verificar  {phone, code}   check it; on approval, a session cookie
+GET  /api/entrar/sesion                     the logged-in owner's stalls, or 401
+POST /api/entrar/salir                      revoke this phone's session
+
+The session (ADR-39) is a cookie `marchante_owner` holding 32 random bytes;
+only their SHA-256 is stored. Fixed 90-day life, no renewal. A session reaches
+a stall only if `stalls.owner_id` is its owner (`stall_for_owner_request`);
+anything else is 404, exactly as for a stall that does not exist.
+
+Every state-changing request authorized by this cookie, and every POST here,
+must come from APP_BASE_URL (Origin header), so another site cannot act with
+the owner's cookie.
+
+Error texts are final Spanish copy: the page shows `detail` as it comes.
+"""
+
+import hashlib
+import logging
+import secrets
+import time
+from collections import deque
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from threading import Lock
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import verifier as verifier_module
+from app.admin import client_ip
+from app.config import get_settings
+from app.db import session_dep
+from app.models import LoginCodeRequest, Owner, OwnerSession, Stall
+from app.phones import mask, normalize_mx_phone
+from app.stalls import NOT_FOUND
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/entrar")
+
+COOKIE_NAME = "marchante_owner"
+SESSION_DAYS = 90
+SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
+
+# Rate limits on "Mandarme el código", checked before the verifier is called.
+PHONE_LIMITS = ((timedelta(minutes=15), 3), (timedelta(hours=24), 6))
+IP_LIMIT = (timedelta(hours=1), 10)
+RESEND_GAP = timedelta(seconds=60)
+# Our own limit on code checks, on top of Twilio's.
+CHECKS_PER_PHONE = 5
+CHECKS_WINDOW_SECONDS = 15 * 60
+
+# Exact copy (SPEC 09).
+ERR_NUMBER = "Escribe tu número de 10 dígitos."
+ERR_UNREGISTERED = "Este número no está registrado. Pídele ayuda a quien te instaló Marchante."
+ERR_CODE = "Ese código no es. Revísalo e intenta otra vez."
+ERR_EXPIRED = "El código ya venció. Pide uno nuevo."
+ERR_TOO_MANY = "Muchos intentos. Espera unos minutos e intenta otra vez."
+ERR_SERVICE = "No pudimos mandar el mensaje. Intenta otra vez en un momento."
+ERR_ORIGIN = "Origen no permitido."
+ERR_NO_SESSION = "Entra con tu celular."
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- Origin check ----------------------------------------------------------------
+
+
+def require_same_origin(request: Request) -> None:
+    """403 unless the Origin header is exactly APP_BASE_URL (a missing one too)."""
+    expected = get_settings().app_base_url.rstrip("/")
+    if request.headers.get("origin", "").rstrip("/") != expected:
+        raise HTTPException(status_code=403, detail=ERR_ORIGIN)
+
+
+# --- Code checks limiter ---------------------------------------------------------
+
+
+class CheckLimiter:
+    """Code checks per phone in a sliding window, in process memory.
+
+    Acceptable for the same reason as `AdminLimiter` (one machine, one process,
+    ADR-8); a restart forgets the counts, and Twilio keeps its own limit per
+    verification.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self._checks: dict[str, deque[float]] = {}
+        self._lock = Lock()
+
+    def allow(self, phone: str) -> bool:
+        """Count one check; False when the phone already used its checks."""
+        now = self.clock()
+        with self._lock:
+            window = self._checks.setdefault(phone, deque())
+            while window and window[0] <= now - CHECKS_WINDOW_SECONDS:
+                window.popleft()
+            if len(window) >= CHECKS_PER_PHONE:
+                return False
+            window.append(now)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._checks.clear()
+
+
+check_limiter = CheckLimiter()
+
+
+# --- Sessions --------------------------------------------------------------------
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def owner_from_cookie(request: Request, session: AsyncSession) -> Owner | None:
+    """The owner of a live session in this request's cookie, else None."""
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+    return await session.scalar(
+        select(Owner)
+        .join(OwnerSession, OwnerSession.owner_id == Owner.id)
+        .where(
+            OwnerSession.token_hash == hash_token(token),
+            OwnerSession.revoked_at.is_(None),
+            OwnerSession.expires_at > utc_now(),
+        )
+    )
+
+
+async def stall_for_owner_request(
+    request: Request, session: AsyncSession, public_id: str, *, for_update: bool = False
+) -> Stall:
+    """The stall behind /api/mi-puesto/{public_id}, for its own owner only.
+
+    No session is 401 (the page goes to /entrar); a session of anyone else, or
+    an unknown stall, is 404. State-changing methods also need our Origin.
+    """
+    if request.method not in ("GET", "HEAD"):
+        require_same_origin(request)
+    owner = await owner_from_cookie(request, session)
+    if owner is None:
+        raise HTTPException(status_code=401, detail=ERR_NO_SESSION)
+    query = select(Stall).where(Stall.public_id == public_id, Stall.owner_id == owner.id)
+    if for_update:
+        query = query.with_for_update()
+    stall = await session.scalar(query)
+    if stall is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return stall
+
+
+async def owner_stalls(session: AsyncSession, owner_id: int) -> list[dict[str, str]]:
+    stalls = (await session.scalars(select(Stall).where(Stall.owner_id == owner_id).order_by(Stall.name, Stall.id))).all()
+    return [{"public_id": s.public_id, "name": s.name} for s in stalls]
+
+
+async def registered_owner(session: AsyncSession, phone: str) -> Owner | None:
+    """An owner with this phone who owns at least one stall."""
+    return await session.scalar(
+        select(Owner).where(Owner.phone_e164 == phone, select(Stall.id).where(Stall.owner_id == Owner.id).exists())
+    )
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=SESSION_MAX_AGE,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(COOKIE_NAME, path="/", secure=True, httponly=True, samesite="lax")
+
+
+# --- Endpoints -------------------------------------------------------------------
+
+
+class CodeRequest(BaseModel):
+    phone: str
+
+
+class CodeCheck(BaseModel):
+    phone: str
+    code: str
+
+
+def _phone_or_422(raw: str) -> str:
+    phone = normalize_mx_phone(raw)
+    if phone is None:
+        raise HTTPException(status_code=422, detail=ERR_NUMBER)
+    return phone
+
+
+def _verifier_or_503() -> verifier_module.Verifier:
+    found = verifier_module.get_verifier()
+    if found is None:
+        raise HTTPException(status_code=503, detail=ERR_SERVICE)
+    return found
+
+
+async def _count_since(session: AsyncSession, column: Any, value: str, since: datetime) -> int:
+    return (
+        await session.scalar(
+            select(func.count()).select_from(LoginCodeRequest).where(column == value, LoginCodeRequest.created_at > since)
+        )
+    ) or 0
+
+
+@router.post("/codigo", dependencies=[Depends(require_same_origin)])
+async def request_code(
+    payload: CodeRequest, request: Request, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    phone = _phone_or_422(payload.phone)
+    found = _verifier_or_503()
+    ip = client_ip(request)
+    now = utc_now()
+
+    # Per address, every attempt counts (registered or not): it bounds how many
+    # numbers one address can try.
+    window, limit = IP_LIMIT
+    if await _count_since(session, LoginCodeRequest.ip, ip, now - window) >= limit:
+        raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+
+    if await registered_owner(session, phone) is None:
+        # ADR-38: a clear message, and no SMS (no cost) for an unknown number.
+        session.add(LoginCodeRequest(phone_e164=phone, ip=ip, created_at=now))
+        await session.commit()
+        raise HTTPException(status_code=404, detail=ERR_UNREGISTERED)
+
+    last = await session.scalar(
+        select(func.max(LoginCodeRequest.created_at)).where(LoginCodeRequest.phone_e164 == phone)
+    )
+    if last is not None and now - last < RESEND_GAP:
+        raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+    for window, limit in PHONE_LIMITS:
+        if await _count_since(session, LoginCodeRequest.phone_e164, phone, now - window) >= limit:
+            raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+
+    # Recorded before the provider is called: a failed send still counts.
+    session.add(LoginCodeRequest(phone_e164=phone, ip=ip, created_at=now))
+    await session.commit()
+    try:
+        await found.start(phone)
+    except verifier_module.VerifierRateLimited as exc:
+        log.warning("login code for %s refused by provider: %s", mask(phone), exc)
+        raise HTTPException(status_code=429, detail=ERR_TOO_MANY) from exc
+    except verifier_module.VerifierError as exc:
+        log.warning("login code for %s not sent: %s", mask(phone), exc)
+        raise HTTPException(status_code=503, detail=ERR_SERVICE) from exc
+    log.info("login code sent to %s", mask(phone))
+    return {"ok": True, "resend_after_seconds": int(RESEND_GAP.total_seconds())}
+
+
+@router.post("/verificar", dependencies=[Depends(require_same_origin)])
+async def verify_code(
+    payload: CodeCheck, response: Response, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    phone = _phone_or_422(payload.phone)
+    found = _verifier_or_503()
+    code = payload.code.strip()
+    if not (len(code) == 6 and code.isdigit()):
+        raise HTTPException(status_code=400, detail=ERR_CODE)
+    owner = await registered_owner(session, phone)
+    if owner is None:
+        raise HTTPException(status_code=404, detail=ERR_UNREGISTERED)
+    if not check_limiter.allow(phone):
+        raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+    try:
+        result = await found.check(phone, code)
+    except verifier_module.VerifierRateLimited as exc:
+        raise HTTPException(status_code=429, detail=ERR_TOO_MANY) from exc
+    except verifier_module.VerifierError as exc:
+        log.warning("login code check for %s failed: %s", mask(phone), exc)
+        raise HTTPException(status_code=503, detail=ERR_SERVICE) from exc
+    if result is verifier_module.CheckResult.EXPIRED:
+        raise HTTPException(status_code=410, detail=ERR_EXPIRED)
+    if result is not verifier_module.CheckResult.APPROVED:
+        raise HTTPException(status_code=400, detail=ERR_CODE)
+
+    token = secrets.token_urlsafe(32)
+    now = utc_now()
+    session.add(
+        OwnerSession(owner_id=owner.id, token_hash=hash_token(token), created_at=now, expires_at=now + timedelta(days=SESSION_DAYS))
+    )
+    owner.last_login_at = now
+    stalls = await owner_stalls(session, owner.id)
+    await session.commit()
+    set_session_cookie(response, token)
+    log.info("owner %s logged in", mask(phone))
+    return {"stalls": stalls}
+
+
+@router.get("/sesion")
+async def current_session(request: Request, session: Annotated[AsyncSession, Depends(session_dep)]) -> dict[str, Any]:
+    owner = await owner_from_cookie(request, session)
+    if owner is None:
+        raise HTTPException(status_code=401, detail=ERR_NO_SESSION)
+    return {"stalls": await owner_stalls(session, owner.id)}
+
+
+@router.post("/salir", dependencies=[Depends(require_same_origin)])
+async def logout(
+    request: Request, response: Response, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        await session.execute(
+            update(OwnerSession)
+            .where(OwnerSession.token_hash == hash_token(token), OwnerSession.revoked_at.is_(None))
+            .values(revoked_at=utc_now())
+        )
+        await session.commit()
+    clear_session_cookie(response)
+    return {"ok": True}

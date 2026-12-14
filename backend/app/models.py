@@ -64,6 +64,9 @@ class Stall(Base):
     pilon_say_progress: Mapped[bool] = mapped_column(Boolean, server_default="true", nullable=False)
     # Null: every purchase counts. Otherwise the minimum amount, in centavos.
     pilon_min_centavos: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The owner who logs in with a cell phone (SPEC 09). Null: the owner link
+    # (/dueno/{owner_token}) still opens the panel, as before.
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("owners.id"), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("owner_token", name="uq_stalls_owner_token"),
@@ -74,6 +77,49 @@ class Stall(Base):
             "pilon_min_centavos IS NULL OR pilon_min_centavos > 0", name="ck_stalls_pilon_min_centavos"
         ),
     )
+
+
+class Owner(Base):
+    """A stall owner who logs in with a cell phone and an SMS code (SPEC 09).
+
+    One owner can own several stalls; a stall has at most one owner.
+    """
+
+    __tablename__ = "owners"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # "+52" and 10 digits.
+    phone_e164: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OwnerSession(Base):
+    """A logged-in phone. Only the SHA-256 of the cookie's token is stored."""
+
+    __tablename__ = "owner_sessions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owners.id"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LoginCodeRequest(Base):
+    """One "Mandarme el código", kept for the rate limits (SPEC 09)."""
+
+    __tablename__ = "login_code_requests"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    phone_e164: Mapped[str] = mapped_column(String(16), nullable=False)
+    ip: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 # Caja links per stall (SPEC 06 section 2.1): one row per worker's phone.
@@ -187,6 +233,9 @@ class PayerStallStats(Base):
     __table_args__ = (PrimaryKeyConstraint("stall_id", "payer_fingerprint", name="pk_payer_stall_stats"),)
 
 
+Index("ix_login_code_requests_phone_created", LoginCodeRequest.phone_e164, LoginCodeRequest.created_at)
+Index("ix_login_code_requests_ip_created", LoginCodeRequest.ip, LoginCodeRequest.created_at)
+Index("ix_stalls_owner_id", Stall.owner_id)
 Index("ix_payments_stall_received", Payment.stall_id, Payment.received_at.desc())
 Index("ix_payments_stall_fingerprint", Payment.stall_id, Payment.payer_fingerprint)
 Index(

@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # be set and name the same stall, or the home page shows no demo.
     demo_stall_public_id: str = ""
     demo_caja_token: str = ""
+    # Owner login by SMS code (SPEC 09). All three Twilio values, or none.
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_verify_service_sid: str = ""
+    # Local use and tests only, never in production: accept exactly this code and
+    # send no SMS. Ignored when any Twilio value is set.
+    login_fake_code: str = ""
 
     @property
     def async_database_url(self) -> str:

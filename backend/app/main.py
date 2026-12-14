@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app import admin, devices, owner, public, stalls, summary, webhooks
+from app import admin, devices, owner, owner_auth, public, stalls, summary, webhooks
 from app.compression import CompressText
 from app.config import get_settings
 from app.db import dispose_engine, get_engine
@@ -86,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(webhooks.router)
     app.include_router(admin.router)
     app.include_router(stalls.router)
+    app.include_router(owner_auth.router)
     app.include_router(owner.router)
     app.include_router(summary.router)
     app.include_router(devices.router)
@@ -125,7 +126,7 @@ def create_app() -> FastAPI:
                 # Caja then speaks with the phone's voice (SPEC 05 section 6.3).
                 raise HTTPException(status_code=404, detail="Not found")
             html = noindex_html if is_noindex("/" + path) else index_html
-            # /caja/{token} and /dueno/{token} point at their own web manifest.
+            # /caja/{token}, /dueno/{token} and /mi-puesto/{id} point at their own web manifest.
             html = private_page_html(html, path)
             # Only the public page carries the share image (SPEC 07).
             html = public_page_html(html, path)

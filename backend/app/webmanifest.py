@@ -31,10 +31,12 @@ THEME_COLOR = "#326a51"
 PAGES = {
     "caja": ("/api/caja/{token}/manifest.webmanifest", "Marchante — Caja", "Caja"),
     "dueno": ("/api/owner/{token}/manifest.webmanifest", "Marchante — Mi puesto", "Mi puesto"),
+    # SPEC 09: the owner's panel behind the session; "token" is the stall's public id.
+    "mi-puesto": ("/api/mi-puesto/{token}/manifest.webmanifest", "Marchante — Mi puesto", "Mi puesto"),
 }
 
 _MANIFEST_LINK = re.compile(r'<link\s+rel="manifest"[^>]*>')
-_PRIVATE_PATH = re.compile(r"^(caja|dueno)/([^/]+)")
+_PRIVATE_PATH = re.compile(r"^(caja|dueno|mi-puesto)/([^/]+)")
 
 
 def manifest_response(page: str, token: str) -> JSONResponse:

@@ -55,9 +55,19 @@ NO_STORE = b"no-store"
 
 # Pages and APIs that hold or lead to a private key, or that no search engine
 # should list (the QR page and the poster carry a stall's payment code).
-NOINDEX_PREFIXES = ("/caja/", "/dueno/", "/admin", "/api/", "/webhooks/", "/qr/", "/cartel/")
+NOINDEX_PREFIXES = (
+    "/caja/",
+    "/dueno/",
+    "/mi-puesto/",
+    "/entrar",
+    "/admin",
+    "/api/",
+    "/webhooks/",
+    "/qr/",
+    "/cartel/",
+)
 # Pages whose HTML is someone's private screen: never cached by the browser or a proxy.
-PRIVATE_PAGE_PREFIXES = ("/caja/", "/dueno/", "/admin")
+PRIVATE_PAGE_PREFIXES = ("/caja/", "/dueno/", "/mi-puesto/", "/entrar", "/admin")
 
 
 def _matches(path: str, prefixes: tuple[str, ...]) -> bool:

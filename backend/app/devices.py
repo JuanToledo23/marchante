@@ -5,6 +5,8 @@ POST   /api/owner/{owner_token}/devices            add one (at most DEVICES_MAX 
 PATCH  /api/owner/{owner_token}/devices/{number}   switch it on or off: {"active": bool}
 DELETE /api/owner/{owner_token}/devices/{number}   delete it (soft: number and token are never reused)
 
+The same four under /api/mi-puesto/{public_id}/devices, for the owner's session (SPEC 09).
+
 Behind the owner link (ADR-13): an owner token only ever sees and changes the
 devices of its own stall, because every query is filtered by that stall's id.
 Switching a device off or deleting it ends its open live streams at once.
@@ -14,7 +16,7 @@ import secrets
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,11 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.broadcaster import broadcaster
 from app.db import session_dep
 from app.models import DEVICES_MAX, Device, Stall
-from app.owner import stall_by_owner_token
+from app.owner import owner_route, resolve_owner_stall
 from app.serializers import iso
-from app.stalls import NOT_FOUND
 
-router = APIRouter(prefix="/api/owner")
+router = APIRouter()
 
 LIMIT_REACHED = "Máximo 5 celulares. Borra uno para agregar otro."
 DEVICE_NOT_FOUND = "Celular no encontrado"
@@ -62,11 +63,9 @@ async def _device(session: AsyncSession, stall: Stall, number: int) -> Device:
     return device
 
 
-@router.get("/{owner_token}/devices")
-async def list_devices(
-    owner_token: str, session: Annotated[AsyncSession, Depends(session_dep)]
-) -> dict[str, Any]:
-    stall = await stall_by_owner_token(session, owner_token)
+@owner_route(router, "GET", "/devices")
+async def list_devices(request: Request, session: Annotated[AsyncSession, Depends(session_dep)]) -> dict[str, Any]:
+    stall = await resolve_owner_stall(request, session)
     devices = (
         await session.scalars(
             select(Device).where(Device.stall_id == stall.id, Device.deleted_at.is_(None)).order_by(Device.number)
@@ -79,15 +78,11 @@ async def list_devices(
     }
 
 
-@router.post("/{owner_token}/devices", status_code=201)
-async def add_device(
-    owner_token: str, session: Annotated[AsyncSession, Depends(session_dep)]
-) -> dict[str, Any]:
+@owner_route(router, "POST", "/devices", status_code=201)
+async def add_device(request: Request, session: Annotated[AsyncSession, Depends(session_dep)]) -> dict[str, Any]:
     # Lock the stall row: concurrent adds for one stall run one after another,
     # so the limit and the next number are read and written atomically.
-    stall = await session.scalar(select(Stall).where(Stall.owner_token == owner_token).with_for_update())
-    if stall is None:
-        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    stall = await resolve_owner_stall(request, session, for_update=True)
     live = await session.scalar(
         select(func.count()).select_from(Device).where(Device.stall_id == stall.id, Device.deleted_at.is_(None))
     )
@@ -109,14 +104,14 @@ class DeviceChange(BaseModel):
     active: StrictBool
 
 
-@router.patch("/{owner_token}/devices/{number}")
+@owner_route(router, "PATCH", "/devices/{number}")
 async def change_device(
-    owner_token: str,
+    request: Request,
     number: DeviceNumber,
     change: DeviceChange,
     session: Annotated[AsyncSession, Depends(session_dep)],
 ) -> dict[str, Any]:
-    stall = await stall_by_owner_token(session, owner_token)
+    stall = await resolve_owner_stall(request, session)
     device = await _device(session, stall, number)
     device.active = change.active
     await session.commit()
@@ -125,11 +120,12 @@ async def change_device(
     return device_out(device)
 
 
-@router.delete("/{owner_token}/devices/{number}")
+@owner_route(router, "DELETE", "/devices/{number}")
 async def delete_device(
-    owner_token: str, number: DeviceNumber, session: Annotated[AsyncSession, Depends(session_dep)]
+    request: Request,
+    number: DeviceNumber, session: Annotated[AsyncSession, Depends(session_dep)]
 ) -> dict[str, Any]:
-    stall = await stall_by_owner_token(session, owner_token)
+    stall = await resolve_owner_stall(request, session)
     device = await _device(session, stall, number)
     device.deleted_at = datetime.now(UTC)
     await session.commit()

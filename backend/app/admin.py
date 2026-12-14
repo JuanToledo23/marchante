@@ -1,4 +1,7 @@
-"""Admin API: create and list stalls, renew an owner link. Protected by the X-Admin-Token header."""
+"""Admin API: create and list stalls, renew an owner link, link an owner's phone.
+
+Protected by the X-Admin-Token header.
+"""
 
 import logging
 import re
@@ -14,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
-from app.models import Device, Stall, stall_numref_seq
+from app.models import Device, Owner, Stall, stall_numref_seq
+from app.phones import mask, national, normalize_mx_phone
 from app.security import admin_limiter, tokens_match
 from app.serializers import iso
 
@@ -64,13 +68,14 @@ def num_ref_from_sequence(value: int) -> str:
     return str((value - 1) % NUM_REF_MAX + 1)
 
 
-def stall_out(stall: Stall) -> dict[str, Any]:
+def stall_out(stall: Stall, owner_phone: str | None = None) -> dict[str, Any]:
     """Absolute URLs (from APP_BASE_URL) for sharing, plus the bare paths.
 
     The admin screen builds its links from the paths and its own origin, so the
     links work on whatever host and port the admin is open on (dev, e2e, Fly).
     """
-    base = get_settings().app_base_url.rstrip("/")
+    settings = get_settings()
+    base = settings.app_base_url.rstrip("/")
     qr_path = f"/qr/{stall.public_id}"
     caja_path = f"/caja/{stall.caja_token}"
     owner_path = f"/dueno/{stall.owner_token}"
@@ -85,6 +90,10 @@ def stall_out(stall: Stall) -> dict[str, Any]:
         "caja_url": base + caja_path,
         "owner_url": base + owner_path,
         "created_at": iso(stall.created_at),
+        # SPEC 09: the 10 digits of the owner's phone, or null (the owner link works).
+        "owner_phone": national(owner_phone) if owner_phone else None,
+        # The demo stall is never linked to a phone; the admin hides the field.
+        "is_demo": bool(settings.demo_stall_public_id) and stall.public_id == settings.demo_stall_public_id,
     }
 
 
@@ -100,8 +109,12 @@ class NewStall(BaseModel):
 
 @router.get("/stalls", dependencies=[Depends(require_admin)])
 async def list_stalls(session: Annotated[AsyncSession, Depends(session_dep)]) -> list[dict[str, Any]]:
-    stalls = (await session.scalars(select(Stall).order_by(Stall.id.desc()))).all()
-    return [stall_out(s) for s in stalls]
+    rows = (
+        await session.execute(
+            select(Stall, Owner.phone_e164).outerjoin(Owner, Owner.id == Stall.owner_id).order_by(Stall.id.desc())
+        )
+    ).all()
+    return [stall_out(stall, phone) for stall, phone in rows]
 
 
 @router.post("/stalls", status_code=201, dependencies=[Depends(require_admin)])
@@ -171,4 +184,61 @@ async def renew_owner_link(
     stall.owner_token = new_owner_token()
     await session.commit()
     await session.refresh(stall)
+    return stall_out(stall, await _owner_phone(session, stall))
+
+
+async def _owner_phone(session: AsyncSession, stall: Stall) -> str | None:
+    if stall.owner_id is None:
+        return None
+    return await session.scalar(select(Owner.phone_e164).where(Owner.id == stall.owner_id))
+
+
+class OwnerPhone(BaseModel):
+    phone: str
+
+
+PHONE_INVALID = "Escribe el número de 10 dígitos."
+DEMO_NOT_LINKABLE = "El puesto de demostración no se liga a un celular."
+
+
+@router.put("/stalls/{public_id}/owner-phone", dependencies=[Depends(require_admin)])
+async def link_owner_phone(
+    public_id: str, payload: OwnerPhone, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    """"Celular del dueño" → Guardar (SPEC 09): create the owner if the phone is
+    new, then link the stall. From now on its owner link answers 410."""
+    phone = normalize_mx_phone(payload.phone)
+    if phone is None:
+        raise HTTPException(status_code=422, detail=PHONE_INVALID)
+    stall = await session.scalar(select(Stall).where(Stall.public_id == public_id).with_for_update())
+    if stall is None:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    demo = get_settings().demo_stall_public_id
+    if demo and stall.public_id == demo:
+        raise HTTPException(status_code=409, detail=DEMO_NOT_LINKABLE)
+    owner = await session.scalar(select(Owner).where(Owner.phone_e164 == phone))
+    if owner is None:
+        owner = Owner(phone_e164=phone)
+        session.add(owner)
+        await session.flush()
+    stall.owner_id = owner.id
+    await session.commit()
+    await session.refresh(stall)
+    log.info("stall %s linked to owner phone %s", stall.public_id, mask(phone))
+    return stall_out(stall, phone)
+
+
+@router.delete("/stalls/{public_id}/owner-phone", dependencies=[Depends(require_admin)])
+async def unlink_owner_phone(
+    public_id: str, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    """"Quitar celular": unlink the stall; its owner link works again. The owner
+    row and its sessions stay, but no longer reach this stall."""
+    stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
+    if stall is None:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    stall.owner_id = None
+    await session.commit()
+    await session.refresh(stall)
+    log.info("stall %s unlinked from its owner phone", stall.public_id)
     return stall_out(stall)
