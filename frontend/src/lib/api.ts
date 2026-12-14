@@ -1,3 +1,4 @@
+import type { BankTable } from "./clabe";
 import type { PilonSettings } from "./pilon";
 import type { Checklist } from "./setup";
 import type { Period, Summary } from "./summary";
@@ -173,7 +174,7 @@ export const api = {
   cartelOpened: (publicId: string) =>
     request<{ ok: true }>(`/api/mi-puesto/${encodeURIComponent(publicId)}/cartel`, { method: "POST" }),
   publicConfig: () => request<{ support_whatsapp: string | null }>("/api/public/config"),
-  publicBanks: () => request<Record<string, string>>("/api/public/bancos"),
+  publicBanks: () => request<BankTable>("/api/public/bancos"),
   logout: () => request<{ ok: true }>("/api/entrar/salir", { method: "POST" }),
   publicDemo: () => request<PublicDemo>("/api/public/demo"),
   publicSite: () => request<{ host: string }>("/api/public/site"),

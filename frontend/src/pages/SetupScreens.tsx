@@ -5,13 +5,17 @@ import Wordmark from "../components/Wordmark";
 import type { BankStatus } from "../lib/api";
 import {
   CLABE_ERRORS,
+  CODI_BANKS_LINK,
   CONSENT_ERROR,
   CONSENT_TEXT,
   HOLDER_ERROR,
   WHERE_IS_MY_CLABE,
-  clabeBank,
+  clabeBankEntry,
   clabeDigits,
   clabeError,
+  codiBankNames,
+  noCodiWarning,
+  type BankTable,
 } from "../lib/clabe";
 import { checklistComplete, checklistRows, type Checklist, type ChecklistKey } from "../lib/setup";
 
@@ -121,10 +125,30 @@ export function bankFormError(values: BankFormValues): string | null {
   return null;
 }
 
+/** "Ver bancos que sí aceptan CoDi": a plain alphabetical list, folded until asked for. */
+export function CodiBanks({ banks, open, onToggle }: { banks: BankTable; open: boolean; onToggle: () => void }) {
+  const names = codiBankNames(banks);
+  if (names.length === 0) return null;
+  return (
+    <>
+      <button type="button" className="link-button" aria-expanded={open} aria-controls="codi-banks" onClick={onToggle}>
+        {CODI_BANKS_LINK}
+      </button>
+      {open && (
+        <ul id="codi-banks" className="codi-banks">
+          {names.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
 export function BankForm(props: {
   stallName: string;
   values: BankFormValues;
-  banks: Record<string, string>;
+  banks: BankTable;
   error: string | null;
   busy: boolean;
   onChange: (values: BankFormValues) => void;
@@ -132,7 +156,8 @@ export function BankForm(props: {
 }) {
   const { values, onChange } = props;
   const [showWhere, setShowWhere] = useState(false);
-  const bank = clabeBank(values.clabe, props.banks);
+  const [showCodiBanks, setShowCodiBanks] = useState(false);
+  const bank = clabeBankEntry(values.clabe, props.banks);
   // Once 18 digits are typed, say right away whether they are right.
   const typed = clabeDigits(values.clabe);
   const clabeHint = typed.length >= 18 ? clabeError(typed) : null;
@@ -176,8 +201,10 @@ export function BankForm(props: {
         <p id="clabe-help" className="hint">
           {SETUP_TEXT.clabeHelp}
         </p>
-        {bank && <p className="clabe-bank">{bank}</p>}
+        {bank && <p className="clabe-bank">{bank.name}</p>}
+        {bank && !bank.codi && <p className="notice warning">{noCodiWarning(bank.name)}</p>}
         {clabeHint && <p className="notice error">{clabeHint}</p>}
+        <CodiBanks banks={props.banks} open={showCodiBanks} onToggle={() => setShowCodiBanks(!showCodiBanks)} />
         <button
           type="button"
           className="link-button"

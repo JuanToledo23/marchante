@@ -19,9 +19,16 @@ its Caja 1, under the stall's row lock, so concurrent triggers create one QR.
 
 The full CLABE exists only inside `submit_bank_account`, in memory: it goes to
 pey and is dropped. The row keeps its last 4 digits; logs see `clabe.mask`.
+
+A rollback expires every object the session loaded (whatever
+`expire_on_commit` says), and reading an expired attribute in async code is a
+synchronous lazy load that fails with MissingGreenlet. So every value needed
+after a commit or rollback is read into a local first, and error branches use
+only those locals.
 """
 
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import Callable
@@ -36,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clabe as clabe_rules
 from app import pey_client
+from app.banks import is_codi_participant
 from app.admin import clean_stall_name, create_stall_qr, new_caja_token, new_owner_token, new_public_id, next_num_ref
 from app.db import get_sessionmaker, session_dep
 from app.models import (
@@ -87,6 +95,11 @@ ERR_CONSENT = "Para registrar tu cuenta, marca la casilla de autorización."
 ERR_ALREADY = "Tu cuenta ya está registrada."
 ERR_SUBMISSIONS = "Ya intentaste 3 veces hoy. Intenta otra vez mañana o toca Ayuda."
 ERR_PEY = "No pudimos registrar tu cuenta. Intenta otra vez en un momento."
+# After pey refuses an account (ADR-48).
+ERR_REFUSED_NO_CODI = (
+    "pey no aceptó tu cuenta de {bank} porque ese banco todavía no tiene CoDi. Usa una cuenta de otro banco."
+)
+ERR_REFUSED = "pey no aceptó esta cuenta. Prueba con una cuenta de otro banco o toca Ayuda."
 
 
 def utc_now() -> datetime:
@@ -117,12 +130,75 @@ class SubmissionLimiter:
             window.append(now)
             return True
 
+    def refund(self, stall_id: int) -> None:
+        """Give back the last submission: pey failed on its side (not a refusal)."""
+        with self._lock:
+            window = self._seen.get(stall_id)
+            if window:
+                window.pop()
+
     def reset(self) -> None:
         with self._lock:
             self._seen.clear()
 
 
 submission_limiter = SubmissionLimiter()
+
+
+# --- pey refusals ---------------------------------------------------------------------
+
+# pey's text says the bank (not the CLABE) is the problem: it names CoDi, or a
+# bank/institution together with a negation ("not enabled", "no participa").
+_BANK_WORDS = re.compile(r"codi|\bbank|\bbanco|instituci|participa", re.IGNORECASE)
+_NEGATION = re.compile(
+    r"\bnot?\b|\bsin\b|unsupported|disabled|deshabilitad|inactiv|unavailable|no disponible", re.IGNORECASE
+)
+# pey's text says the CLABE itself is malformed.
+_CLABE_INVALID_WORDS = re.compile(
+    r"check ?digit|d[ií]gito (de )?(control|verificador)|invalid clabe|clabe (is )?invalid|clabe (no v[aá]lida|"
+    r"inv[aá]lida|incorrecta)|invalid format|formato",
+    re.IGNORECASE,
+)
+
+
+def _pey_text(refusal: pey_client.PeyRefused) -> str:
+    return f"{refusal.error_code or ''} {refusal.error_message or ''}".replace("_", " ")
+
+
+def pey_says_bank_without_codi(refusal: pey_client.PeyRefused) -> bool:
+    text = _pey_text(refusal)
+    return bool(_BANK_WORDS.search(text) and _NEGATION.search(text)) or "CODI" in (refusal.error_code or "").upper()
+
+
+def pey_says_clabe_invalid(refusal: pey_client.PeyRefused) -> bool:
+    # pey's message only: the INVALID_CLABE code alone also covers "bank without
+    # CoDi" (SPEC 10), so it is not a clear statement about the digits.
+    text = (refusal.error_message or "").replace("_", " ")
+    return bool(_CLABE_INVALID_WORDS.search(text)) and not pey_says_bank_without_codi(refusal)
+
+
+def refusal_message(digits: str, refusal: pey_client.PeyRefused) -> str:
+    """What the owner reads after pey refuses an account (ADR-48).
+
+    "Esa CLABE no es correcta" only when pey clearly says the CLABE is invalid
+    AND our own check would reject it too (it never blames the owner's typing
+    on pey's word alone). A known bank outside Banxico's CoDi table, or pey
+    saying the bank has no CoDi, names the bank. Anything else: try another bank.
+    """
+    if pey_says_clabe_invalid(refusal) and clabe_rules.clabe_error(digits) is not None:
+        return clabe_rules.ERR_CLABE_INVALID
+    bank = clabe_rules.bank_for_clabe(digits)
+    if bank and (is_codi_participant(digits[:3]) is False or pey_says_bank_without_codi(refusal)):
+        return ERR_REFUSED_NO_CODI.format(bank=bank)
+    return ERR_REFUSED
+
+
+def refusal_note(refusal: pey_client.PeyRefused) -> str:
+    """Stored on the stall for /admin: pey's status, code and redacted message."""
+    note = f"pey rechazó la cuenta: HTTP {refusal.http_status} {refusal.error_code or 'sin código'}"
+    if refusal.error_message:
+        note += f": {refusal.error_message}"
+    return note[:500]
 
 
 # --- What the owner sees -------------------------------------------------------------
@@ -187,6 +263,7 @@ async def apply_bank_status(stall_id: int, account: pey_client.BankAccountStatus
             return None
         if bank_status(stall) not in BANK_IN_REVIEW:
             return bank_status(stall)
+        public_id = stall.public_id
         now = utc_now()
         stall.bank_checked_at = now
         if account.codi_status == "PENDING":
@@ -196,26 +273,26 @@ async def apply_bank_status(stall_id: int, account: pey_client.BankAccountStatus
         elif account.codi_status == "ERROR":
             stall.bank_status = BANK_ERROR
             stall.bank_error_message = account.error_message or "ERROR"
-            log.info("stall %s: bank account registration failed", stall.public_id)
+            log.info("stall %s: bank account registration failed", public_id)
         elif account.codi_status == "ACTIVE":
             if stall.pey_qr_id is None:
                 try:
                     qr = await create_stall_qr(
                         name=stall.name,
-                        public_id=stall.public_id,
+                        public_id=public_id,
                         num_ref=await next_num_ref(session),
                         bank_account_id=account.id,
                     )
                 except pey_client.PeyError as exc:
                     # Stays in review: the next trigger tries again.
-                    log.warning("stall %s: account ACTIVE but QR creation failed: %s", stall.public_id, exc)
+                    log.warning("stall %s: account ACTIVE but QR creation failed: %s", public_id, exc)
                     return bank_status(stall)
                 stall.pey_qr_id = qr.id
                 stall.qr_string = qr.qr_string
                 has_device = await session.scalar(select(Device.id).where(Device.stall_id == stall.id).limit(1))
                 if has_device is None:
                     session.add(Device(stall_id=stall.id, number=1, token=stall.caja_token, active=True))
-                log.info("stall %s: bank account ACTIVE, QR %s created", stall.public_id, qr.id)
+                log.info("stall %s: bank account ACTIVE, QR %s created", public_id, qr.id)
             stall.bank_status = BANK_ACTIVE
             stall.bank_activated_at = now
             stall.bank_error_message = None
@@ -252,11 +329,12 @@ async def refresh_for_owner(session: AsyncSession, stall: Stall) -> None:
         return
     if stall.bank_checked_at is not None and utc_now() - stall.bank_checked_at < OWNER_CHECK_EVERY:
         return
+    stall_id, public_id = stall.id, stall.public_id
     try:
-        await refresh_bank_status(stall.id, timeout_seconds=OWNER_CHECK_TIMEOUT_SECONDS)
+        await refresh_bank_status(stall_id, timeout_seconds=OWNER_CHECK_TIMEOUT_SECONDS)
     except pey_client.PeyError as exc:
-        log.info("stall %s: bank status check skipped (%s)", stall.public_id, exc)
-        await mark_check_attempt(stall.id)
+        log.info("stall %s: bank status check skipped (%s)", public_id, exc)
+        await mark_check_attempt(stall_id)
     await session.refresh(stall)
 
 
@@ -315,30 +393,33 @@ async def create_own_stall(
     owner = await owner_from_cookie(request, session)
     if owner is None:
         raise HTTPException(status_code=401, detail=ERR_NO_SESSION)
+    owner_id = owner.id
     name = clean_stall_name(payload.name)
     # Serialized per owner, so two taps cannot both pass the limits.
-    await _lock(session, "owner-stalls", str(owner.id))
-    owned = await session.scalar(select(func.count()).select_from(Stall).where(Stall.owner_id == owner.id)) or 0
+    await _lock(session, "owner-stalls", str(owner_id))
+    owned = await session.scalar(select(func.count()).select_from(Stall).where(Stall.owner_id == owner_id)) or 0
     recent = await session.scalar(
         select(func.count())
         .select_from(Stall)
-        .where(Stall.owner_id == owner.id, Stall.created_at > utc_now() - NEW_STALLS_WINDOW)
+        .where(Stall.owner_id == owner_id, Stall.created_at > utc_now() - NEW_STALLS_WINDOW)
     ) or 0
     if owned >= STALLS_PER_OWNER or recent >= 1:
         await session.rollback()
         raise HTTPException(status_code=409, detail=ERR_STALL_LIMIT)
-    stall = Stall(
-        public_id=new_public_id(),
-        caja_token=new_caja_token(),
-        owner_token=new_owner_token(),
-        name=name,
-        owner_id=owner.id,
-        bank_status=BANK_NONE,
+    public_id = new_public_id()
+    session.add(
+        Stall(
+            public_id=public_id,
+            caja_token=new_caja_token(),
+            owner_token=new_owner_token(),
+            name=name,
+            owner_id=owner_id,
+            bank_status=BANK_NONE,
+        )
     )
-    session.add(stall)
     await session.commit()
-    log.info("owner %s created stall %s", owner.id, stall.public_id)
-    return {"public_id": stall.public_id, "name": stall.name}
+    log.info("owner %s created stall %s", owner_id, public_id)
+    return {"public_id": public_id, "name": name}
 
 
 class BankAccountForm(BaseModel):
@@ -355,6 +436,8 @@ async def submit_bank_account(
     session: Annotated[AsyncSession, Depends(session_dep)],
 ) -> dict[str, Any]:
     stall = await stall_for_owner_request(request, session, public_id)
+    # Read now: the error branches below run after a rollback, which expires `stall`.
+    stall_id, stall_name = stall.id, stall.name
     holder = " ".join(payload.holder_name.split())
     if not holder or len(holder) > HOLDER_MAX:
         raise HTTPException(status_code=422, detail=ERR_HOLDER)
@@ -364,56 +447,89 @@ async def submit_bank_account(
     if payload.consent is not True:
         raise HTTPException(status_code=422, detail=ERR_CONSENT)
     digits = clabe_rules.clabe_digits(payload.clabe)
+    masked = clabe_rules.mask(digits)
 
     # One submission at a time per stall; the transaction holds only this
     # advisory lock (no row lock) while pey answers.
-    await _lock(session, "bank-submit", stall.public_id)
+    await _lock(session, "bank-submit", public_id)
     await session.refresh(stall)
-    if bank_status(stall) not in (BANK_NONE, BANK_ERROR):
+    status = bank_status(stall)
+    if status not in (BANK_NONE, BANK_ERROR):
+        # A retry of a submission pey already accepted (the answer was lost, or
+        # the app crashed after saving it): answer with what is stored, without
+        # calling pey or using up an attempt.
+        same = (
+            stall.clabe_last4 == clabe_rules.last4(digits)
+            and stall.bank_name == clabe_rules.bank_for_clabe(digits)
+            and stall.account_holder_name == holder
+        )
+        answer = {"bank": bank_out(stall), "can_charge": can_charge(stall)}
         await session.rollback()
+        if same and (status in BANK_IN_REVIEW or status == BANK_ACTIVE):
+            return answer
         raise HTTPException(status_code=409, detail=ERR_ALREADY)
-    if not submission_limiter.allow(stall.id):
+    if not submission_limiter.allow(stall_id):
         await session.rollback()
         raise HTTPException(status_code=429, detail=ERR_SUBMISSIONS)
 
     try:
-        account = await pey_client.register_bank_account(alias=stall.name, name=holder, clabe=digits, entity="PERSON")
-    except pey_client.PeyInvalidClabe as exc:
-        await session.rollback()
-        log.info("stall %s: pey refused CLABE %s", stall.public_id, clabe_rules.mask(digits))
-        raise HTTPException(status_code=422, detail=clabe_rules.ERR_CLABE_INVALID) from exc
+        account = await pey_client.register_bank_account(alias=stall_name, name=holder, clabe=digits, entity="PERSON")
+    except pey_client.PeyRefused as exc:
+        # Counts as an attempt (ADR-48). The status is not touched ("none" stays
+        # "none", "error" stays "error"): the owner can try another CLABE.
+        log.info(
+            "stall %s: pey refused the account (CLABE %s): HTTP %s, code %s, message %s",
+            public_id,
+            masked,
+            exc.http_status,
+            exc.error_code or "-",
+            exc.error_message or "-",
+        )
+        await session.execute(update(Stall).where(Stall.id == stall_id).values(bank_error_message=refusal_note(exc)))
+        await session.commit()
+        raise HTTPException(status_code=422, detail=refusal_message(digits, exc)) from exc
     except pey_client.PeyError as exc:
+        # pey's side failed (5xx, timeout, rate limit): not the owner's attempt.
         await session.rollback()
-        log.warning("stall %s: bank account registration failed: %s", stall.public_id, exc)
+        submission_limiter.refund(stall_id)
+        log.warning("stall %s: bank account registration failed: %s", public_id, exc)
         raise HTTPException(status_code=502, detail=ERR_PEY) from exc
 
+    # pey accepted: its account id and status are saved and committed first, in
+    # one statement, before anything else that can fail. A retry then finds them
+    # (see above) instead of registering the CLABE a second time.
     now = utc_now()
-    stall.pey_bank_account_id = account.id
-    stall.account_holder_name = holder
-    stall.clabe_last4 = clabe_rules.last4(digits)
-    stall.bank_name = clabe_rules.bank_for_clabe(digits)
-    stall.bank_submitted_at = now
-    stall.bank_checked_at = now
-    stall.bank_consent_at = now
-    stall.bank_consent_version = CONSENT_VERSION
-    stall.bank_activated_at = None
     if account.codi_status == "ERROR":
-        stall.bank_status = BANK_ERROR
-        stall.bank_error_message = account.error_message or "ERROR"
+        new_status, error_message = BANK_ERROR, account.error_message or "ERROR"
     else:
         # ACTIVE goes through `apply_bank_status` below, which creates the QR.
-        stall.bank_status = BANK_PENDING if account.codi_status == "PENDING" else BANK_PROCESSING
-        stall.bank_error_message = None
-    await session.commit()
-    log.info(
-        "stall %s: bank account %s registered (CLABE %s), %s",
-        stall.public_id,
-        account.id,
-        clabe_rules.mask(digits),
-        account.codi_status,
+        new_status = BANK_PENDING if account.codi_status == "PENDING" else BANK_PROCESSING
+        error_message = None
+    await session.execute(
+        update(Stall)
+        .where(Stall.id == stall_id)
+        .values(
+            pey_bank_account_id=account.id,
+            bank_status=new_status,
+            bank_error_message=error_message,
+            account_holder_name=holder,
+            clabe_last4=clabe_rules.last4(digits),
+            bank_name=clabe_rules.bank_for_clabe(digits),
+            bank_submitted_at=now,
+            bank_checked_at=now,
+            bank_consent_at=now,
+            bank_consent_version=CONSENT_VERSION,
+            bank_activated_at=None,
+        )
     )
+    await session.commit()
+    log.info("stall %s: bank account %s registered (CLABE %s), %s", public_id, account.id, masked, account.codi_status)
     if account.codi_status == "ACTIVE":
-        await apply_bank_status(stall.id, account)
+        try:
+            await apply_bank_status(stall_id, account)
+        except Exception as exc:
+            # Saved as processing: the owner page and the recovery loop finish it.
+            log.warning("stall %s: activation after registration failed (%s)", public_id, type(exc).__name__)
     await session.refresh(stall)
     return {"bank": bank_out(stall), "can_charge": can_charge(stall)}
 
@@ -427,6 +543,9 @@ async def cartel_opened(
     if not can_charge(stall):
         raise HTTPException(status_code=409, detail=NOT_READY)
     if stall.cartel_opened_at is None:
-        stall.cartel_opened_at = utc_now()
+        # Only the first opening counts; nothing reads `stall` after the commit.
+        await session.execute(
+            update(Stall).where(Stall.id == stall.id, Stall.cartel_opened_at.is_(None)).values(cartel_opened_at=utc_now())
+        )
         await session.commit()
     return {"ok": True}

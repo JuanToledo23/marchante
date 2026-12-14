@@ -132,8 +132,26 @@ def transactions_client(timeout_seconds: float = 15.0) -> httpx.AsyncClient:
 CODI_STATUSES = ("PENDING", "PROCESSING", "ACTIVE", "ERROR")
 
 
-class PeyInvalidClabe(PeyError):
-    """pey answered 400 INVALID_CLABE (bad check digit, or a bank without CoDi)."""
+# What pey says when it refuses an account is kept for the logs and the admin,
+# redacted (privacy.redact) and cut to this length.
+REFUSAL_MESSAGE_MAX = 300
+
+
+class PeyRefused(PeyError):
+    """pey looked at the account and said no: HTTP 400 or 422 to POST /bank-account.
+
+    `error_message` is pey's own text, already redacted (no CLABE) and cut.
+    """
+
+    def __init__(self, http_status: int, error_code: str | None, error_message: str | None) -> None:
+        self.http_status = http_status
+        self.error_code = error_code
+        self.error_message = error_message
+        super().__init__(f"pey returned HTTP {http_status} ({error_code or 'no error type'})")
+
+
+class PeyInvalidClabe(PeyRefused):
+    """pey answered INVALID_CLABE (bad check digit, or a bank without CoDi)."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +167,27 @@ def _error_type(response: httpx.Response) -> str | None:
         return (response.json().get("error") or {}).get("type")
     except Exception:
         return None
+
+
+def _error_details(response: httpx.Response, clabe: str) -> tuple[str | None, str | None]:
+    """pey's error code and message, from {"error": {"type"|"code", "message"}}
+    or the same keys at the top level. The message is redacted (the CLABE we sent
+    and any 18-digit run) before it is cut, so it is safe to log and store."""
+    try:
+        body = response.json()
+    except Exception:
+        return None, None
+    if not isinstance(body, dict):
+        return None, None
+    error = body.get("error")
+    source = error if isinstance(error, dict) else body
+    code = source.get("type") or source.get("code")
+    if code is None and isinstance(error, str):
+        code = error
+    message = source.get("message") or body.get("message")
+    code_text = redact(str(code), clabe)[:64] if code not in (None, "") else None
+    message_text = redact(str(message), clabe)[:REFUSAL_MESSAGE_MAX] if message not in (None, "") else None
+    return code_text, message_text
 
 
 def _status_from(data: Any, fallback_id: str | None = None) -> BankAccountStatus:
@@ -168,7 +207,8 @@ def _status_from(data: Any, fallback_id: str | None = None) -> BankAccountStatus
 
 
 async def register_bank_account(*, alias: str, name: str, clabe: str, entity: str = "PERSON") -> BankAccountStatus:
-    """POST /bank-account. Raises PeyInvalidClabe, PeyRateLimited or PeyError."""
+    """POST /bank-account. Raises PeyRefused (PeyInvalidClabe for INVALID_CLABE)
+    on HTTP 400/422, PeyRateLimited on 429, PeyError otherwise."""
     settings = get_settings()
     if not settings.pey_api_key:
         raise PeyError("PEY_API_KEY is not configured")
@@ -183,10 +223,11 @@ async def register_bank_account(*, alias: str, name: str, clabe: str, entity: st
     if response.status_code == 429:
         raise PeyRateLimited("pey returned HTTP 429")
     if response.status_code not in (200, 201):
-        error_type = _error_type(response)
-        if error_type == "INVALID_CLABE":
-            raise PeyInvalidClabe("pey returned HTTP 400 (INVALID_CLABE)")
-        raise PeyError(f"pey returned HTTP {response.status_code} ({error_type or 'no error type'})")
+        error_code, error_message = _error_details(response, clabe)
+        if response.status_code in (400, 422):
+            refused = PeyInvalidClabe if error_code == "INVALID_CLABE" else PeyRefused
+            raise refused(response.status_code, error_code, error_message)
+        raise PeyError(f"pey returned HTTP {response.status_code} ({error_code or 'no error type'})")
     try:
         data = response.json()
     except ValueError as exc:

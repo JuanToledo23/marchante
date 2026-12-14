@@ -6,6 +6,7 @@ import InstallInvite from "../components/InstallInvite";
 import { StallShortcuts, cajaOnePath } from "../components/StallShortcuts";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, ownerApiBase, type OwnerStall } from "../lib/api";
+import type { BankTable } from "../lib/clabe";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
@@ -158,17 +159,31 @@ function LogoutLink({ onLogout }: { onLogout: () => void }) {
 
 const EMPTY_FORM: BankFormValues = { holder: "", clabe: "", consent: false };
 
+const BANK_SUBMIT_FAILED = "No pudimos registrar tu cuenta. Intenta otra vez en un momento.";
+
+/** Sends the bank form; on failure, the message to show (the server's own when it sent one). */
+export async function sendBankForm(
+  send: () => Promise<unknown>,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await send();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : BANK_SUBMIT_FAILED };
+  }
+}
+
 /** "Tu cuenta para recibir": checked here, then again by the server. */
 function BankFormScreen({ publicId, stallName, onDone }: { publicId: string; stallName: string; onDone: () => void }) {
   const [values, setValues] = useState<BankFormValues>(EMPTY_FORM);
-  const [banks, setBanks] = useState<Record<string, string>>({});
+  const [banks, setBanks] = useState<BankTable>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     document.title = `${stallName} · Marchante`;
     let alive = true;
-    // Only to show the bank's name under the CLABE; never blocks.
+    // Only to show the bank's name (and whether it has CoDi) under the CLABE; never blocks.
     api
       .publicBanks()
       .then((b) => alive && setBanks(b))
@@ -188,13 +203,17 @@ function BankFormScreen({ publicId, stallName, onDone }: { publicId: string; sta
     }
     setBusy(true);
     setError(null);
-    try {
-      await api.submitBankAccount(publicId, values.holder.trim(), values.clabe, values.consent);
+    const result = await sendBankForm(() =>
+      api.submitBankAccount(publicId, values.holder.trim(), values.clabe, values.consent),
+    );
+    if (result.ok) {
       onDone();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "No pudimos registrar tu cuenta. Intenta otra vez en un momento.");
-      setBusy(false);
+      return;
     }
+    // Whatever failed (a refusal, pey, the network, a 500): the button works
+    // again and what was typed stays, so the owner can fix it or try another CLABE.
+    setError(result.error);
+    setBusy(false);
   }
 
   return (

@@ -33,11 +33,46 @@ export function clabeError(raw: string): string | null {
   return null;
 }
 
+/** One row of the bank table (GET /api/public/bancos): its name and whether it is in Banxico's CoDi table. */
+export interface BankEntry {
+  name: string;
+  codi: boolean;
+}
+
+/** First 3 digits of a CLABE -> bank. A plain name (older answer) counts as a CoDi bank: nothing to warn about. */
+export type BankTable = Record<string, BankEntry | string>;
+
+function entry(value: BankEntry | string | undefined): BankEntry | null {
+  if (value === undefined) return null;
+  return typeof value === "string" ? { name: value, codi: true } : value;
+}
+
 /** The bank of a valid CLABE from the bank table (first 3 digits), or null: shown, never blocking. */
-export function clabeBank(raw: string, banks: Record<string, string>): string | null {
+export function clabeBankEntry(raw: string, banks: BankTable): BankEntry | null {
   const digits = clabeDigits(raw);
   if (clabeError(digits) !== null) return null;
-  return banks[digits.slice(0, 3)] ?? null;
+  return entry(banks[digits.slice(0, 3)]);
+}
+
+export function clabeBank(raw: string, banks: BankTable): string | null {
+  return clabeBankEntry(raw, banks)?.name ?? null;
+}
+
+/** Under the bank's name when the bank is not in the CoDi table (ADR-48). A warning only: pey decides. */
+export function noCodiWarning(bankName: string): string {
+  return `${bankName} todavía no acepta cobros con CoDi. Usa una cuenta de otro banco.`;
+}
+
+export const CODI_BANKS_LINK = "Ver bancos que sí aceptan CoDi";
+
+/** The CoDi banks' names, alphabetical (Spanish order), each once. */
+export function codiBankNames(banks: BankTable): string[] {
+  const names = new Set<string>();
+  for (const value of Object.values(banks)) {
+    const bank = entry(value);
+    if (bank && typeof value !== "string" && bank.codi) names.add(bank.name);
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }));
 }
 
 /** The authorization the owner ticks (the server stores its version). */

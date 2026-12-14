@@ -422,6 +422,8 @@ export function BankStatusLine({ stall }: { stall: AdminStall }) {
       {BANK_STATUS_TEXT[stall.bank_status] ?? stall.bank_status}
       {detail && ` (${detail})`}
       {stall.bank_status === "error" && stall.bank_error_message && <> — pey: {stall.bank_error_message}</>}
+      {/* A refused submission leaves the status as it was, with pey's reason (ADR-48). */}
+      {stall.bank_status !== "error" && stall.bank_error_message && <> — {stall.bank_error_message}</>}
     </p>
   );
 }

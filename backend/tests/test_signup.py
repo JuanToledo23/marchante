@@ -354,7 +354,7 @@ async def test_public_config_and_banks(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "support_whatsapp_e164", "not a number")
     assert (await client.get("/api/public/config")).json() == {"support_whatsapp": None}
     banks = (await client.get("/api/public/bancos")).json()
-    assert banks["072"] == "Banorte" and banks["012"] == "BBVA"
+    assert banks["072"]["name"] == "Banorte" and banks["012"]["name"] == "BBVA"
 
 
 

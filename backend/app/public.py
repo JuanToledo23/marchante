@@ -3,7 +3,7 @@
 GET /api/public/demo   the demo stall's Caja and QR paths, when one is configured
 GET /api/public/site   the site's public host, printed on the QR page and poster
 GET /api/public/config the "Ayuda" WhatsApp number, or null (SPEC 10)
-GET /api/public/bancos bank names by CLABE prefix, for the CLABE field (SPEC 10)
+GET /api/public/bancos bank names and CoDi flag by CLABE prefix, for the CLABE field (SPEC 10, ADR-48)
 """
 
 import re
@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.banks import clabe_prefix_names
+from app.banks import clabe_prefix_table
 from app.config import get_settings
 from app.db import session_dep
 from app.models import Device, Stall
@@ -70,6 +70,7 @@ async def config() -> dict[str, Any]:
 
 
 @router.get("/bancos")
-async def banks() -> dict[str, str]:
-    """The bank table (`app.banks`) keyed by the first 3 digits of a CLABE."""
-    return clabe_prefix_names()
+async def banks() -> dict[str, dict[str, str | bool]]:
+    """The bank table (`app.banks`) keyed by the first 3 digits of a CLABE:
+    {"name": ..., "codi": whether it is in Banxico's CoDi table}."""
+    return clabe_prefix_table()

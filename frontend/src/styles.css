@@ -146,6 +146,12 @@ a {
   background: var(--green-soft);
 }
 
+/* A heads-up that does not block (e.g. a bank without CoDi): amber, not red. */
+.notice.warning {
+  background: var(--card);
+  border: 3px solid var(--amber);
+}
+
 /* --- Buttons ---------------------------------------------------------- */
 
 button {
@@ -3057,6 +3063,15 @@ a.button-link {
   font-size: 1.25rem;
   font-weight: 700;
   color: var(--green-dark);
+}
+
+.codi-banks {
+  margin: 0;
+  padding: 0.75rem 1rem 0.75rem 2rem;
+  border-radius: 10px;
+  background: var(--green-soft);
+  font-size: 1.125rem;
+  columns: 2;
 }
 
 .where-clabe {

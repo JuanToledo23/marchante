@@ -1805,3 +1805,53 @@ things are taken: the "Marchante" wordmark and the green square with the M.
     addresses, blocking real logins until the window moves. That is the
     trade: a bounded bill over availability; raise `SMS_DAILY_CAP` if real
     traffic nears it.
+- **ADR-48, bank compatibility notice, pey refusal messages, and refusals
+  count toward the daily limit.** A merchant's CLABE (prefix 170, Revolut)
+  was refused by pey and the app answered 500: the refusal branch of
+  `submit_bank_account` logged `stall.public_id` after `session.rollback()`.
+  A rollback expires every loaded object even with `expire_on_commit=False`,
+  and the read became a synchronous lazy load (MissingGreenlet). The pey
+  error and rate-limit branch had the same bug. Stage 10 code now reads
+  every value it needs after a commit or rollback into locals first. The
+  tests had used the real route and session factory all along; none of
+  them reached the error branches.
+  - *Before submitting.* `app.banks` marks the 38 institutions in Banxico's
+    CoDi table (H.2) and the same 38 as `scripts/voice/banks.json`; a test
+    keeps the two equal. `GET /api/public/bancos` now answers
+    `{prefix: {"name", "codi"}}`. For a valid CLABE from a known bank that
+    is not in the table, the form shows "<Banco> todavía no acepta cobros
+    con CoDi. Usa una cuenta de otro banco." under the bank's name, in an
+    amber warning style. The button stays enabled, because the table can lag
+    behind and pey decides. "Ver bancos que sí aceptan CoDi" under the CLABE
+    field unfolds the participants' names in alphabetical order.
+  - *After a refusal* (HTTP 400 or 422 to `POST /bank-account`, any error
+    type). "Esa CLABE no es correcta. Revísala con calma." appears only when
+    pey's message clearly says the CLABE is malformed AND our own check
+    digit check rejects it too. Our check runs before pey is called, so in
+    practice the owner never sees it after a refusal. The `INVALID_CLABE`
+    code alone does not count, because pey also uses it for a bank without
+    CoDi. For a known bank outside the table, or when pey's text says the
+    bank has no CoDi, the owner sees "pey no aceptó tu cuenta de <Banco>
+    porque ese banco todavía no tiene CoDi. Usa una cuenta de otro banco."
+    Anything else, including an unknown bank: "pey no aceptó esta cuenta.
+    Prueba con una cuenta de otro banco o toca Ayuda." The bank status is
+    not changed ("none" stays "none", "error" stays "error"), so another
+    CLABE can be sent right away. pey's HTTP status, error code and message
+    (through `privacy.redact`, with the submitted CLABE too) are logged and
+    stored in `bank_error_message`, which /admin shows for any status. A
+    later accepted submission clears it.
+  - *The limit.* A refusal counts toward the 3 submissions per stall per
+    day: it is a real pey call about a real account, and not counting it
+    would turn the form into an unlimited way to ask pey whether a CLABE is
+    accepted. Three tries are enough to switch to another bank after a
+    refusal. A failure on pey's side (5xx, timeout, 429) gives the attempt
+    back, because it says nothing about the account and the owner did
+    nothing wrong.
+  - *Retry safety.* Once pey accepts, the account id, status and the rest
+    of the row are written in one UPDATE and committed before anything else
+    runs. Activation (QR and Caja 1) comes after that, and if it fails the
+    request still answers "en revisión" and the owner page or the recovery
+    loop finishes it. If a stall in review or active receives the same
+    holder, bank and last 4 digits again, the request answers with the
+    stored state, without calling pey or using an attempt. The ADR-47 risk
+    of a lost pey answer *before* the commit remains.

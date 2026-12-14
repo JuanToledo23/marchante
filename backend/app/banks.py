@@ -109,9 +109,29 @@ _BANXICO_INSTITUTIONS: dict[str, str] = {
     "40141": "Volkswagen Bank",
 }
 
+# Institutions in Banco de México's table of CoDi participants: "Avances
+# detallados de las instituciones financieras en la implantación de CoDi",
+# table 1 (33 obligated + 5 voluntary participants),
+# https://www.banxico.org.mx/sistemas-de-pago/codi-avances-banco-mexico.html,
+# updated 2026-07-10, retrieved 2026-12-11. The table names institutions
+# without codes; they were matched by name (DECISIONS.md H.2). The same 38
+# codes are marked `codi: true` in scripts/voice/banks.json, and a test keeps
+# the two equal. The table can lag behind reality: pey decides, this only warns.
+_CODI_PARTICIPANTS: frozenset[str] = frozenset(
+    {
+        "37019", "37166", "40002", "40012", "40014", "40021", "40030", "40036",
+        "40042", "40044", "40058", "40059", "40060", "40062", "40072", "40112",
+        "40113", "40127", "40128", "40130", "40132", "40133", "40136", "40137",
+        "40138", "40140", "40145", "40147", "40148", "40150", "40151", "40152",
+        "40156", "90634", "90646", "90659", "90721", "90728",
+    }
+)  # fmt: skip
+assert _CODI_PARTICIPANTS <= _BANXICO_INSTITUTIONS.keys(), "every CoDi participant must be in the catalog"
+
 # 3-digit CLABE code -> name. Built from the list above; the 3-digit suffixes are unique.
 _BY_THREE_DIGITS: dict[str, str] = {code[-3:]: name for code, name in _BANXICO_INSTITUTIONS.items()}
 assert len(_BY_THREE_DIGITS) == len(_BANXICO_INSTITUTIONS), "3-digit bank codes must be unique"
+_FULL_BY_THREE_DIGITS: dict[str, str] = {code[-3:]: code for code in _BANXICO_INSTITUTIONS}
 
 
 def normalize_bank_code(code: object) -> str | None:
@@ -142,6 +162,26 @@ def bank_name_for(code: object) -> str | None:
     return _BY_THREE_DIGITS.get(normalized)
 
 
-def clabe_prefix_names() -> dict[str, str]:
-    """3-digit CLABE prefix -> bank name, for the CLABE field (SPEC 10)."""
-    return dict(sorted(_BY_THREE_DIGITS.items()))
+def codi_participant_codes() -> frozenset[str]:
+    """5-digit Banxico codes of the institutions in Banxico's CoDi table."""
+    return _CODI_PARTICIPANTS
+
+
+def is_codi_participant(code: object) -> bool | None:
+    """True/False for a bank the catalog knows (3-digit CLABE code or 5-digit
+    Banxico code); None when the code is unknown."""
+    normalized = normalize_bank_code(code)
+    if normalized is None:
+        return None
+    if len(normalized) == 5 and normalized in _BANXICO_INSTITUTIONS:
+        return normalized in _CODI_PARTICIPANTS
+    full = _FULL_BY_THREE_DIGITS.get(normalized[-3:])
+    return None if full is None else full in _CODI_PARTICIPANTS
+
+
+def clabe_prefix_table() -> dict[str, dict[str, str | bool]]:
+    """3-digit CLABE prefix -> {"name", "codi"}, for the public banks endpoint."""
+    return {
+        prefix: {"name": _BANXICO_INSTITUTIONS[full], "codi": full in _CODI_PARTICIPANTS}
+        for prefix, full in sorted(_FULL_BY_THREE_DIGITS.items())
+    }
