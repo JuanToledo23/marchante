@@ -40,6 +40,7 @@ describe("/entrar step 1: the phone number", () => {
     const html = phoneStep();
     const words = text(html);
     expect(words).toContain("Entra a tu puesto");
+    expect(words).toContain("¿Es tu primera vez? Con tu número creas tu puesto.");
     expect(words).toContain("Tu número de celular");
     expect(words).toContain("10 dígitos");
     expect(html).toMatch(/<button class="primary" type="submit">Mandarme el código<\/button>/);
@@ -57,7 +58,7 @@ describe("/entrar step 1: the phone number", () => {
   });
 
   it("shows each error string as an alert", () => {
-    for (const error of [ENTRAR_ERRORS.number, ENTRAR_ERRORS.unregistered, ENTRAR_ERRORS.tooMany, ENTRAR_ERRORS.service]) {
+    for (const error of [ENTRAR_ERRORS.number, ENTRAR_ERRORS.tooMany, ENTRAR_ERRORS.service]) {
       const html = phoneStep({ error });
       expect(html).toContain(`<div role="alert"><p class="notice error">${error}</p></div>`);
     }
@@ -102,7 +103,6 @@ describe("/entrar step 2: the code", () => {
   it("shows the code errors with their exact words", () => {
     expect(ENTRAR_ERRORS).toEqual({
       number: "Escribe tu número de 10 dígitos.",
-      unregistered: "Este número no está registrado. Pídele ayuda a quien te instaló Marchante.",
       code: "Ese código no es. Revísalo e intenta otra vez.",
       expired: "El código ya venció. Pide uno nuevo.",
       tooMany: "Muchos intentos. Espera unos minutos e intenta otra vez.",
@@ -122,7 +122,8 @@ describe("after logging in", () => {
       { public_id: "xyz", name: "Pollería Doña Mari" },
     ];
     expect(afterLogin(two)).toEqual({ kind: "pick", stalls: two });
-    expect(afterLogin([])).toEqual({ kind: "none" });
+    // SPEC 10: no stall yet goes to "Crea tu puesto".
+    expect(afterLogin([])).toEqual({ kind: "create" });
     const html = renderToStaticMarkup(<StallPicker stalls={two} />);
     expect(html).toContain('href="/mi-puesto/abc"');
     expect(text(html)).toContain("Pollería Doña Mari");

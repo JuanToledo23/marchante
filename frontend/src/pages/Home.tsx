@@ -65,6 +65,11 @@ export function HomeView({ demo }: { demo: DemoLinks | null }) {
           Para puestos de mercado que cobran con transferencia: el cliente paga con la app de su banco y el
           celular del puesto anuncia el pago en cuanto llega.
         </p>
+        <div className="home-signup">
+          <a className="primary button-link" href="/entrar">
+            Quiero Marchante en mi puesto
+          </a>
+        </div>
       </header>
 
       <main className="home-main">

@@ -246,8 +246,10 @@ function CajaCard({ reward }: { reward: boolean }) {
  * "Escuchar el ejemplo": the sentence in the Chalán's real clips, through the
  * Caja's own player. Shown only once the voice manifest lists every clip;
  * hidden for good if they cannot load or play. Never plays on its own.
+ * Also on the owner page while the bank account is in review (SPEC 10), with
+ * its own label and no story to move.
  */
-function ListenButton({ onPlay }: { onPlay: () => void }) {
+export function ListenButton({ onPlay, label = "Escuchar el ejemplo" }: { onPlay?: () => void; label?: string }) {
   const voice = useRef<ExampleVoice | null>(null);
   const [state, setState] = useState<"unknown" | "ready" | "playing" | "unavailable">("unknown");
 
@@ -273,7 +275,7 @@ function ListenButton({ onPlay }: { onPlay: () => void }) {
     setState("playing");
     // Inside the tap: browsers allow sound only from a user gesture.
     const unlocked = unlockAudio().catch(() => undefined);
-    onPlay();
+    onPlay?.();
     await unlocked;
     setState((await v.play()) ? "ready" : "unavailable");
   };
@@ -282,7 +284,7 @@ function ListenButton({ onPlay }: { onPlay: () => void }) {
     <div className="story-listen-slot">
       {(state === "ready" || state === "playing") && (
         <button type="button" className="secondary story-listen" onClick={listen} aria-busy={state === "playing"}>
-          <SpeakerIcon /> Escuchar el ejemplo
+          <SpeakerIcon /> {label}
         </button>
       )}
     </div>

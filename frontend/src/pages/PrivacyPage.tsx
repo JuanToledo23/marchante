@@ -135,6 +135,10 @@ export function PrivacyView() {
           para mandarte ese código.
         </p>
         <p>Si alguien escribe un número para pedir un código, lo guardamos hasta 24 horas para evitar abusos.</p>
+        <p>
+          Guardamos el nombre del titular y los últimos 4 números de tu CLABE. La CLABE completa se la mandamos a
+          pey para registrar tu cuenta y no la guardamos.
+        </p>
       </section>
 
       <section aria-labelledby="cambios">

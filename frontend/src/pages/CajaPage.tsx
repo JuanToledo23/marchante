@@ -29,6 +29,7 @@ import { GiftIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
 import Wordmark from "../components/Wordmark";
 import NotFound from "./NotFound";
+import { NotReadyScreen } from "./SetupScreens";
 
 const LIST_MAX = 50;
 const RECONNECT_DELAY_MS = 3000;
@@ -46,7 +47,9 @@ type StallLoad =
   | { state: "error"; message: string }
   | { state: "notFound" }
   /** This phone's link was switched off or deleted by the owner (SPEC 06 section 2.2). */
-  | { state: "noAccess" };
+  | { state: "noAccess" }
+  /** SPEC 10: the stall's bank account is not active yet (409). */
+  | { state: "notReady" };
 
 const isNoAccess = (err: unknown) => err instanceof ApiError && err.status === 403;
 
@@ -86,6 +89,7 @@ export default function CajaPage() {
       .then((s) => setStall({ state: "ready", name: s.name, device: s.device_number }))
       .catch((err) => {
         if (err instanceof ApiError && err.status === 404) setStall({ state: "notFound" });
+        else if (err instanceof ApiError && err.status === 409) setStall({ state: "notReady" });
         else if (isNoAccess(err)) {
           deniedRef.current = true;
           setStall({ state: "noAccess" });
@@ -284,6 +288,7 @@ export default function CajaPage() {
   );
 
   if (stall.state === "notFound") return <NotFound />;
+  if (stall.state === "notReady") return <NotReadyScreen />;
   if (stall.state === "noAccess") return <NoAccessScreen onRetry={() => void retryAccess()} />;
 
   if (!active || stall.state !== "ready") {

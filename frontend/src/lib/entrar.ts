@@ -8,7 +8,6 @@ import type { OwnedStall } from "./api";
 /** Exact copy (SPEC 09). The server sends the same texts as `detail`. */
 export const ENTRAR_ERRORS = {
   number: "Escribe tu número de 10 dígitos.",
-  unregistered: "Este número no está registrado. Pídele ayuda a quien te instaló Marchante.",
   code: "Ese código no es. Revísalo e intenta otra vez.",
   expired: "El código ya venció. Pide uno nuevo.",
   tooMany: "Muchos intentos. Espera unos minutos e intenta otra vez.",
@@ -48,13 +47,16 @@ export function codeSentText(digits: string): string {
   return `Escribe el código que te llegó por mensaje al número que termina en ${digits.slice(-4)}.`;
 }
 
-/** Where to go after logging in: straight to the only stall, or a list to pick from. */
-export type AfterLogin = { kind: "open"; path: string } | { kind: "pick"; stalls: OwnedStall[] } | { kind: "none" };
+/** First time on /entrar: the same number creates the stall (SPEC 10). */
+export const FIRST_TIME_LINE = "¿Es tu primera vez? Con tu número creas tu puesto.";
+
+/** Where to go after logging in: "Crea tu puesto", straight to the only stall, or a list to pick from. */
+export type AfterLogin = { kind: "open"; path: string } | { kind: "pick"; stalls: OwnedStall[] } | { kind: "create" };
 
 export function afterLogin(stalls: OwnedStall[]): AfterLogin {
   if (stalls.length === 1) return { kind: "open", path: ownerPagePath(stalls[0].public_id) };
   if (stalls.length > 1) return { kind: "pick", stalls };
-  return { kind: "none" };
+  return { kind: "create" };
 }
 
 export function ownerPagePath(publicId: string): string {

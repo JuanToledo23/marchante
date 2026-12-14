@@ -1,4 +1,5 @@
 import type { PilonSettings } from "./pilon";
+import type { Checklist } from "./setup";
 import type { Period, Summary } from "./summary";
 import type { PaymentEvent } from "./types";
 
@@ -60,6 +61,23 @@ export interface AdminStall {
   owner_phone: string | null;
   /** The demo stall: never linked to a phone. */
   is_demo: boolean;
+  /** SPEC 10: the merchant's bank account; pey's error message for the admin only. */
+  bank_status: BankStatus;
+  bank_error_message: string | null;
+  bank_name: string | null;
+  clabe_last4: string | null;
+  has_qr: boolean;
+}
+
+/** A stall's bank account (SPEC 10). "legacy": charges through the platform's account. */
+export type BankStatus = "none" | "pending" | "processing" | "active" | "error" | "legacy";
+
+/** Never a full CLABE: its last 4 digits only. */
+export interface BankAccount {
+  status: BankStatus;
+  holder_name?: string | null;
+  clabe_last4?: string | null;
+  bank_name?: string | null;
 }
 
 /** A stall the logged-in owner can open (SPEC 09). */
@@ -101,6 +119,12 @@ export interface DeviceList {
 export interface OwnerStall {
   name: string;
   pilon: PilonSettings;
+  public_id: string;
+  /** Active or legacy, with a QR: the cartel, QR page and Caja work. */
+  can_charge: boolean;
+  bank: BankAccount;
+  /** "Para empezar", for self-registered stalls only (null for legacy ones). */
+  checklist: Checklist | null;
 }
 
 /**
@@ -138,6 +162,18 @@ export const api = {
       body: JSON.stringify({ phone, code }),
     }),
   ownerSession: () => request<{ stalls: OwnedStall[] }>("/api/entrar/sesion"),
+  createOwnStall: (name: string) =>
+    request<OwnedStall>("/api/mi-puesto", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ name }) }),
+  submitBankAccount: (publicId: string, holderName: string, clabe: string, consent: boolean) =>
+    request<{ bank: BankAccount; can_charge: boolean }>(`/api/mi-puesto/${encodeURIComponent(publicId)}/cuenta`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ holder_name: holderName, clabe, consent }),
+    }),
+  cartelOpened: (publicId: string) =>
+    request<{ ok: true }>(`/api/mi-puesto/${encodeURIComponent(publicId)}/cartel`, { method: "POST" }),
+  publicConfig: () => request<{ support_whatsapp: string | null }>("/api/public/config"),
+  publicBanks: () => request<Record<string, string>>("/api/public/bancos"),
   logout: () => request<{ ok: true }>("/api/entrar/salir", { method: "POST" }),
   publicDemo: () => request<PublicDemo>("/api/public/demo"),
   publicSite: () => request<{ host: string }>("/api/public/site"),

@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import HelpButton from "../components/HelpButton";
 import Wordmark from "../components/Wordmark";
 import { ApiError, api, type OwnedStall } from "../lib/api";
 import {
   CODE_LENGTH,
   ENTRAR_ERRORS,
+  FIRST_TIME_LINE,
   afterLogin,
   codeDigits,
   codeSentText,
@@ -13,12 +15,15 @@ import {
   resendCountdown,
   resendWait,
 } from "../lib/entrar";
+import { CreateStallStep, HELP_STEPS } from "./SetupScreens";
 
 type Step =
   | { step: "checking" }
   | { step: "phone" }
   | { step: "code"; digits: string; sentAt: number }
-  | { step: "pick"; stalls: OwnedStall[] };
+  | { step: "pick"; stalls: OwnedStall[] }
+  /** Logged in with no stall yet (SPEC 10): "Crea tu puesto". */
+  | { step: "create" };
 
 function errorText(err: unknown): string {
   return err instanceof ApiError ? err.message : ENTRAR_ERRORS.service;
@@ -34,6 +39,7 @@ export default function EntrarPage() {
   const [state, setState] = useState<Step>({ step: "checking" });
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  const [stallName, setStallName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -43,8 +49,28 @@ export default function EntrarPage() {
     if (next.kind === "open") navigate(next.path, { replace: true });
     else if (next.kind === "pick") setState({ step: "pick", stalls: next.stalls });
     else {
-      setState({ step: "phone" });
-      setError(ENTRAR_ERRORS.unregistered);
+      setError(null);
+      setState({ step: "create" });
+    }
+  }
+
+  async function submitStall(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const name = stallName.trim();
+    if (!name) {
+      setError("Escribe el nombre del puesto.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createOwnStall(name);
+      navigate(ownerPagePath(created.public_id), { replace: true });
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -117,6 +143,11 @@ export default function EntrarPage() {
     );
   }
   if (state.step === "pick") return <StallPicker stalls={state.stalls} />;
+  if (state.step === "create") {
+    return (
+      <CreateStallStep name={stallName} error={error} busy={busy} onName={setStallName} onSubmit={submitStall} />
+    );
+  }
   if (state.step === "code") {
     return (
       <CodeStep
@@ -184,7 +215,9 @@ export function PhoneStep(props: {
         <button className="primary" type="submit" disabled={props.busy}>
           Mandarme el código
         </button>
+        <p className="hint first-time">{FIRST_TIME_LINE}</p>
       </form>
+      <HelpButton step={HELP_STEPS.entrar} />
     </main>
   );
 }
@@ -233,6 +266,7 @@ export function CodeStep(props: {
           Cambiar número
         </button>
       </div>
+      <HelpButton step={HELP_STEPS.entrar} />
     </main>
   );
 }

@@ -3016,3 +3016,180 @@ a.button-link {
 .owner-phone-row .secondary {
   flex: none;
 }
+
+/* --- Signup and bank account (SPEC 10) --------------------------------------- */
+
+.home-signup {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.25rem;
+}
+
+.home-signup .button-link {
+  min-height: 60px;
+  font-size: 1.25rem;
+  max-width: 24rem;
+  width: 100%;
+}
+
+.first-time {
+  margin: 0.25rem 0 0;
+}
+
+.help-button {
+  min-height: 52px;
+  align-self: stretch;
+}
+
+.owner-help {
+  display: flex;
+  flex-direction: column;
+  margin-top: 1rem;
+}
+
+.entrar-form .clabe-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+
+.clabe-bank {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--green-dark);
+}
+
+.where-clabe {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: var(--green-soft);
+  font-size: 1.125rem;
+}
+
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.consent input {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--green-dark);
+}
+
+.setup-status .setup-message h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.setup-status .setup-message p {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.setup-meanwhile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.setup-example {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.start-checklist h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.start-ready {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--green-dark);
+}
+
+.start-done {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--green-dark);
+}
+
+.start-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.start-button,
+.start-static {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  font: inherit;
+  font-size: 1.125rem;
+  color: var(--fg);
+  text-align: left;
+}
+
+.start-button {
+  cursor: pointer;
+  border-color: var(--borde-fuerte);
+}
+
+.start-row.disabled .start-button,
+.start-row.disabled .start-static {
+  color: var(--muted);
+  cursor: default;
+  border-color: var(--line);
+}
+
+.start-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--borde-fuerte);
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.start-mark.done {
+  background: var(--green-dark);
+  border-color: var(--green-dark);
+  color: var(--crema-clara);
+}
+
+.start-label {
+  overflow-wrap: anywhere;
+}
+
+.start-hint {
+  margin: 0.25rem 0 0 0.25rem;
+}
+
+.admin-bank {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

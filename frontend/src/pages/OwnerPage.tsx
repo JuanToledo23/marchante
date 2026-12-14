@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { BarsIcon, GiftIcon, PhoneIcon } from "../components/Icons";
+import HelpButton from "../components/HelpButton";
 import InstallInvite from "../components/InstallInvite";
 import Wordmark from "../components/Wordmark";
-import { ApiError, api, ownerApiBase } from "../lib/api";
+import { ApiError, api, ownerApiBase, type OwnerStall } from "../lib/api";
 import { ownerHash, parseOwnerHash, type OwnerView } from "../lib/ownerHash";
 import { OwnerSettingsSaver, type OwnerSettingsState } from "../lib/ownerSettings";
 import {
@@ -19,13 +20,24 @@ import {
 } from "../lib/pilon";
 import { browserSpeaker, primeSpeech, unlockAudio, warmUpVoices } from "../lib/speech";
 import { registerServiceWorker } from "../lib/serviceWorker";
+import type { Checklist, ChecklistKey } from "../lib/setup";
 import CelularesSection from "./CelularesSection";
 import NotFound from "./NotFound";
 import SalesSection from "./SalesSection";
+import {
+  AccountErrorScreen,
+  BankForm,
+  HELP_STEPS,
+  ReviewScreen,
+  StartChecklist,
+  bankFormError,
+  setupView,
+  type BankFormValues,
+} from "./SetupScreens";
 
 type Load =
   | { state: "loading" }
-  | { state: "ready"; name: string; initial: PilonSettings }
+  | { state: "ready"; stall: OwnerStall }
   | { state: "error"; message: string }
   | { state: "notFound" }
   /** The owner link of a stall that now opens with the owner's phone (SPEC 09). */
@@ -49,13 +61,16 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
   const navigate = useNavigate();
   const apiBase = session ? ownerApiBase.session(publicId) : ownerApiBase.token(token);
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  // "Intentar con otra CLABE": the form again, over the error screen.
+  const [retrying, setRetrying] = useState(false);
 
   const fetchStall = useCallback(() => {
     setLoad({ state: "loading" });
     api
       .ownerStall(apiBase)
       .then((stall) => {
-        setLoad({ state: "ready", name: stall.name, initial: stall.pilon });
+        setRetrying(false);
+        setLoad({ state: "ready", stall });
         document.title = `${stall.name} · Marchante`;
       })
       .catch((err) => {
@@ -101,12 +116,97 @@ export default function OwnerPage({ session = false }: { session?: boolean }) {
       </main>
     );
   }
+  const { stall } = load;
+  const onLogout = session ? () => void logout(navigate) : undefined;
+  // SPEC 10: a self-registered stall goes through its bank account first.
+  const view = setupView(stall.bank.status, retrying);
+  if (view === "bank-form") {
+    return <BankFormScreen publicId={stall.public_id} stallName={stall.name} onDone={fetchStall} />;
+  }
+  if (view === "error") return <AccountErrorScreen stallName={stall.name} onRetry={() => setRetrying(true)} />;
+  if (view === "review") {
+    return (
+      <ReviewScreen stallName={stall.name}>
+        <PilonSection apiBase={apiBase} initial={stall.pilon} />
+        {onLogout && <LogoutLink onLogout={onLogout} />}
+      </ReviewScreen>
+    );
+  }
   return (
     <OwnerScreen
       apiBase={apiBase}
-      name={load.name}
-      initial={load.initial}
-      onLogout={session ? () => void logout(navigate) : undefined}
+      publicId={stall.public_id}
+      name={stall.name}
+      initial={stall.pilon}
+      checklist={stall.checklist}
+      onLogout={onLogout}
+    />
+  );
+}
+
+function LogoutLink({ onLogout }: { onLogout: () => void }) {
+  return (
+    <div className="owner-logout">
+      <button type="button" className="link-button" onClick={onLogout}>
+        Cerrar sesión en este celular
+      </button>
+    </div>
+  );
+}
+
+const EMPTY_FORM: BankFormValues = { holder: "", clabe: "", consent: false };
+
+/** "Tu cuenta para recibir": checked here, then again by the server. */
+function BankFormScreen({ publicId, stallName, onDone }: { publicId: string; stallName: string; onDone: () => void }) {
+  const [values, setValues] = useState<BankFormValues>(EMPTY_FORM);
+  const [banks, setBanks] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = `${stallName} · Marchante`;
+    let alive = true;
+    // Only to show the bank's name under the CLABE; never blocks.
+    api
+      .publicBanks()
+      .then((b) => alive && setBanks(b))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [stallName]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const problem = bankFormError(values);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.submitBankAccount(publicId, values.holder.trim(), values.clabe, values.consent);
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "No pudimos registrar tu cuenta. Intenta otra vez en un momento.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <BankForm
+      stallName={stallName}
+      values={values}
+      banks={banks}
+      error={error}
+      busy={busy}
+      onChange={(v) => {
+        setValues(v);
+        if (error) setError(null);
+      }}
+      onSubmit={submit}
     />
   );
 }
@@ -148,12 +248,30 @@ function useOwnerView(): [OwnerView, (view: OwnerView) => void] {
   return [view, setView];
 }
 
-function OwnerScreen(props: { apiBase: string; name: string; initial: PilonSettings; onLogout?: () => void }) {
-  const { apiBase, name, initial, onLogout } = props;
+function OwnerScreen(props: {
+  apiBase: string;
+  publicId: string;
+  name: string;
+  initial: PilonSettings;
+  checklist: Checklist | null;
+  onLogout?: () => void;
+}) {
+  const { apiBase, publicId, name, initial, onLogout } = props;
   const [view, setView] = useOwnerView();
+  // "Para empezar" (SPEC 10), ticked here as the owner goes; the server keeps it.
+  const [checklist, setChecklist] = useState<Checklist | null>(props.checklist);
+  const tick = (key: ChecklistKey) => setChecklist((c) => (c && !c[key] ? { ...c, [key]: true } : c));
   const show = (section: OwnerView["section"]) => {
     setView({ ...view, section });
     window.scrollTo(0, 0);
+  };
+  const onRow = (key: ChecklistKey) => {
+    if (key === "cartel") {
+      // Opened from here: the row is done (the cartel itself is a public page).
+      window.open(`/cartel/${encodeURIComponent(publicId)}`, "_blank", "noopener");
+      api.cartelOpened(publicId).then(() => tick("cartel"), () => undefined);
+    } else if (key === "pilon") show("pilon");
+    else if (key === "workers") show("celulares");
   };
   return (
     <main className="screen owner owner-page">
@@ -167,6 +285,8 @@ function OwnerScreen(props: { apiBase: string; name: string; initial: PilonSetti
 
       <InstallInvite page="dueno" />
 
+      {checklist && <StartChecklist checklist={checklist} onRow={onRow} />}
+
       {/* Both stay mounted, so each keeps its state while the other is shown. */}
       <div className="owner-section-wrap" hidden={view.section !== "ventas"}>
         <SalesSection
@@ -178,19 +298,19 @@ function OwnerScreen(props: { apiBase: string; name: string; initial: PilonSetti
         />
       </div>
       <div className="owner-section-wrap" hidden={view.section !== "pilon"}>
-        <PilonSection apiBase={apiBase} initial={initial} />
+        <PilonSection apiBase={apiBase} initial={initial} onSaved={() => tick("pilon")} />
       </div>
       <div className="owner-section-wrap" hidden={view.section !== "celulares"}>
         <CelularesSection apiBase={apiBase} stallName={name} active={view.section === "celulares"} />
       </div>
 
-      {onLogout && (
-        <div className="owner-logout">
-          <button type="button" className="link-button" onClick={onLogout}>
-            Cerrar sesión en este celular
-          </button>
+      {checklist && (
+        <div className="owner-help">
+          <HelpButton step={HELP_STEPS.owner} stallName={name} />
         </div>
       )}
+
+      {onLogout && <LogoutLink onLogout={onLogout} />}
 
       <nav className="owner-nav" aria-label="Secciones">
         <div className="owner-nav-inner">
@@ -224,7 +344,7 @@ function OwnerScreen(props: { apiBase: string; name: string; initial: PilonSetti
   );
 }
 
-function PilonSection({ apiBase, initial }: { apiBase: string; initial: PilonSettings }) {
+function PilonSection({ apiBase, initial, onSaved }: { apiBase: string; initial: PilonSettings; onSaved?: () => void }) {
   const [state, setState] = useState<OwnerSettingsState>({
     saved: initial,
     shown: initial,
@@ -233,7 +353,15 @@ function PilonSection({ apiBase, initial }: { apiBase: string; initial: PilonSet
     error: null,
   });
   const saverRef = useRef<OwnerSettingsSaver | null>(null);
-  saverRef.current ??= new OwnerSettingsSaver(initial, (s) => api.savePilon(apiBase, s), setState);
+  saverRef.current ??= new OwnerSettingsSaver(
+    initial,
+    (s) =>
+      api.savePilon(apiBase, s).then((saved) => {
+        onSaved?.();
+        return saved;
+      }),
+    setState,
+  );
   const saver = saverRef.current;
   const settings = state.shown;
   const change = (patch: Partial<PilonSettings>) => saver.change({ ...settings, ...patch });

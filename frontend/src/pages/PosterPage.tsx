@@ -8,12 +8,15 @@ import Wordmark, { SignCorner } from "../components/Wordmark";
 import { ApiError, api, type PublicStall } from "../lib/api";
 import { posterPilonLine } from "../lib/site";
 import NotFound from "./NotFound";
+import { NotReadyScreen } from "./SetupScreens";
 
 type Load =
   | { state: "loading" }
   | { state: "ready"; stall: PublicStall }
   | { state: "error"; message: string }
-  | { state: "notFound" };
+  | { state: "notFound" }
+  /** SPEC 10: the stall's bank account is not active yet (409). */
+  | { state: "notReady" };
 
 /**
  * The stall's poster (SPEC 04 section 4.3): one US Letter page, black text on
@@ -36,6 +39,7 @@ export default function PosterPage() {
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 404) setLoad({ state: "notFound" });
+        else if (err instanceof ApiError && err.status === 409) setLoad({ state: "notReady" });
         else setLoad({ state: "error", message: err instanceof ApiError ? err.message : "No se pudo cargar el cartel." });
       });
   }, [publicId]);
@@ -43,6 +47,7 @@ export default function PosterPage() {
   useEffect(fetchStall, [fetchStall]);
 
   if (load.state === "notFound") return <NotFound />;
+  if (load.state === "notReady") return <NotReadyScreen />;
   if (load.state === "loading") {
     return (
       <main className="screen center">

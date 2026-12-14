@@ -211,6 +211,7 @@ function StallList(props: {
         {stalls.map((s) => (
           <li key={s.public_id} className={`card${s.public_id === highlight ? " new" : ""}`}>
             <strong>{s.name}</strong>
+            <BankStatusLine stall={s} />
             {/* Relative links: they follow the host and port this page is open on. */}
             <a href={s.qr_path} target="_blank" rel="noopener noreferrer">
               Página del QR
@@ -401,5 +402,26 @@ export function OwnerPhone(props: {
       )}
       {error && <p className="notice error">{error}</p>}
     </form>
+  );
+}
+
+/** SPEC 10: the stall's bank account, and pey's error message when it failed. */
+const BANK_STATUS_TEXT: Record<AdminStall["bank_status"], string> = {
+  legacy: "Cuenta: la de la plataforma (legacy)",
+  none: "Cuenta: sin registrar",
+  pending: "Cuenta: pendiente",
+  processing: "Cuenta: en registro con Banxico",
+  active: "Cuenta: activa",
+  error: "Cuenta: error",
+};
+
+export function BankStatusLine({ stall }: { stall: AdminStall }) {
+  const detail = [stall.bank_name, stall.clabe_last4 ? `termina en ${stall.clabe_last4}` : null].filter(Boolean).join(" · ");
+  return (
+    <p className="hint admin-bank">
+      {BANK_STATUS_TEXT[stall.bank_status] ?? stall.bank_status}
+      {detail && ` (${detail})`}
+      {stall.bank_status === "error" && stall.bank_error_message && <> — pey: {stall.bank_error_message}</>}
+    </p>
   );
 }
