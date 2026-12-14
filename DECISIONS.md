@@ -1550,3 +1550,23 @@ things are taken: the "Marchante" wordmark and the green square with the M.
 - Source Sans 3 on paper and on low-end Android screens; the printed poster
   was checked as a PDF only (one Letter page, QR decodes).
 - The shorter payment sound on a real phone speaker.
+
+## M. Stage 8 ("Lo que te quedas")
+
+- **ADR-36, a fixed, approximate terminal commission.** The Ventas section
+  shows what a card terminal would have charged on the period's total
+  (SPEC 08). The rate is one constant, `app.config.TERMINAL_FEE_RATE =
+  Decimal("0.04")`: a round average close to the commissions of the most
+  used terminals, not any one provider's price, so no terminal brand is ever
+  named. It lives in code, not in an environment variable, and the owner
+  cannot edit it: changing it is a code change reviewed like any other. It is
+  always shown as an estimate ("cerca de", "Cálculo aproximado", "(aproximado)")
+  and never touches taxes. Only the backend computes it, in `Decimal` on the
+  same total the panel shows (`terminal_fee_estimate(amount_centavos)`),
+  rounded half up to the centavo; the summary response carries
+  `terminal_fee_estimate` (integer centavos, like every other money field)
+  and `terminal_fee_rate` (the exact decimal as a string, `"0.04"`). The page
+  never hardcodes the rate: the "4%" of the small print is rendered from that
+  string. Below one centavo nothing is shown at all. From $10 up the estimate
+  is shown, written in the WhatsApp report and spoken in whole pesos (half
+  up), below $10 with centavos, so "cerca de" never reads as false precision.
