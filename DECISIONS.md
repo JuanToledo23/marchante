@@ -1693,3 +1693,64 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   help. (2) The client address comes from Fly's `Fly-Client-IP` header (ADR-8
   and `app.admin.client_ip`); the per-address limit is only as good as that
   proxy header, and off Fly it can be forged.
+
+## O. Stage 10 (self-service signup and bank account registration)
+
+- **ADR-42, open signup replaces ADR-38's "no registrado".** `POST
+  /api/entrar/codigo` now sends a code to any valid Mexican number; the
+  "no registrado" branch and its message are gone. On the first correct code
+  the owner row is created (`owner_for_phone`: an `INSERT … ON CONFLICT DO
+  NOTHING` on the unique phone, so two racing logins make one owner). Why: a
+  merchant must be able to start alone, and "pídele ayuda a quien te
+  instaló" has no meaning when nobody installed it. What changes in the
+  trade of ADR-38: enumeration is gone (every number gets the same answer),
+  and SMS cost is now bounded only by the stage 9 limits, unchanged and
+  still checked under the advisory locks before the verifier is called (per
+  phone 3 per 15 min, 6 per day, 60 s apart; per address 10 per hour). An
+  owner with no stall goes to "Crea tu puesto"; limits there: 3 stalls per
+  owner and 1 new stall per owner per 24 hours (serialized per owner with an
+  advisory lock).
+- **ADR-43, the platform registers each merchant's own bank account, with
+  consent.** Self-registered stalls charge into the merchant's account: the
+  server calls pey `POST /bank-account` (alias = stall name, name = holder,
+  clabe, entity `PERSON`) and, once pey says `ACTIVE`, creates the stall's QR
+  with `bankAccountId`, so money goes straight from the payer's bank to the
+  merchant's; Marchante never holds it. The owner must tick an authorization
+  ("Autorizo a Marchante a registrar esta cuenta…"); the stall keeps the
+  consent timestamp and the text version (`signup.CONSENT_VERSION`). The QR
+  and Caja 1 are created under the stall's row lock and only while the stall
+  is in review, so two triggers at once create exactly one QR. If pey
+  refuses the QR, the stall stays in review and the next trigger retries
+  ("active" always means "has a QR"). Submissions: 3 per stall per 24 h, in
+  process memory like the code-check limiter (ADR-8: one machine); a
+  restart forgets them, and pey keeps its own limits.
+- **ADR-44, the full CLABE is never stored.** It exists in memory for the
+  one request that sends it to pey. The row keeps `clabe_last4`, the bank
+  name (from the bank table, by the CLABE's first 3 digits) and the holder
+  (`account_holder_name`, already shown on the QR page as "El pago aparecerá
+  a nombre de…"). Logs carry `***1234`; the API returns only the last 4. A
+  `bank.account.updated` webhook payload carries the CLABE and the holder:
+  only its type and `bankAccountId` are stored. pey keeps the account; to
+  change it the merchant registers a new one (changing an active one is out
+  of scope).
+- **ADR-45, "legacy" bank status.** Migration 0006 adds `stalls.bank_status`
+  with default `legacy`: every stall that existed before it, and every stall
+  the admin creates, charges through the API key's default account exactly
+  as before and is never touched by the bank account code (no pey bank
+  calls, no checklist). Self-registered stalls go `none → pending/processing
+  → active` or `error`. Until a stall is `active` or `legacy` it has no QR,
+  so its cartel, QR page and Caja answer 409 "Tu puesto todavía no puede
+  cobrar." (`can_charge`), and the owner cannot add Caja links.
+  `pey_qr_id` and `qr_string` became nullable for these stalls; the
+  downgrade deletes stalls without a QR (they have no payments and no
+  devices) before restoring NOT NULL.
+- **ADR-46, the status is never taken from the webhook payload.** pey sends
+  `bank.account.updated` only when an account becomes ACTIVE (docs.pey.mx,
+  not in the OpenAPI file, whose `webhooks` is empty). The handler verifies
+  the Standard Webhooks signature exactly like payments, records the event
+  (idempotent on `webhook-id`), then calls `GET /bank-account/{id}` and uses
+  that answer. The same function runs from the recovery loop (every pass,
+  for stalls in `pending`/`processing`) and when the owner opens the page
+  and the last check is over 60 seconds old (5 s timeout; a failure just
+  shows the last known status). A forged or replayed payload can therefore
+  at most cause one extra status check.

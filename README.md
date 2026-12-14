@@ -272,9 +272,9 @@ desde otro.
   dice «Este puesto ahora se abre con tu celular.» con **Entrar con mi
   celular**, o lleva directo al puesto si ese celular ya entró.
 - **Quitar celular** en `/admin` hace que el enlace del dueño vuelva a servir.
-- Un número que no está registrado recibe «Este número no está registrado.
-  Pídele ayuda a quien te instaló Marchante.» y no se manda ningún SMS
-  (`DECISIONS.md`, ADR-38).
+- Cualquier número de celular de México recibe su código: con el primer
+  código correcto se crea el dueño (registro abierto, `DECISIONS.md`, ADR-42,
+  que reemplaza a ADR-38).
 - Límites: por número, 3 códigos cada 15 minutos, 6 al día y uno por minuto;
   por dirección de internet, 10 por hora; 5 intentos de código por número
   cada 15 minutos.
@@ -282,6 +282,47 @@ desde otro.
 
 En local, con `LOGIN_FAKE_CODE=123456` en `.env` y sin las variables de
 Twilio, no se manda ningún SMS y el código es ese.
+
+## Registro sin ayuda y cuenta para recibir
+
+Un comerciante puede empezar solo (SPEC 10). En la página principal, **Quiero
+Marchante en mi puesto** lleva a `/entrar` («¿Es tu primera vez? Con tu número
+creas tu puesto.»).
+
+1. Entra con su número y el código por SMS.
+2. «Crea tu puesto»: escribe el nombre y toca **Continuar** (máximo 3 puestos
+   por dueño y 1 nuevo cada 24 horas).
+3. «Tu cuenta para recibir»: nombre del titular, CLABE (18 números, con su
+   dígito verificador) y la casilla de autorización. Al tocar **Registrar mi
+   cuenta**, el servidor registra la cuenta con pey (`POST /bank-account`).
+   Bajo la CLABE se ve el nombre del banco. Máximo 3 intentos por puesto al
+   día.
+4. «Tu cuenta está en revisión.»: Banxico tarda hasta 5 días hábiles. Mientras
+   tanto puede escuchar un ejemplo y ajustar su pilón.
+5. Cuando pey dice que la cuenta está activa, se crea el QR del puesto con
+   esa cuenta (`bankAccountId`) y su Caja 1: «¡Tu puesto ya puede cobrar!» y
+   la lista «Para empezar» (cuenta, primer cobro, cartel, pilón y, opcional,
+   celulares de trabajadores). Si pey dice que hubo error: «No pudimos
+   registrar tu cuenta.» e **Intentar con otra CLABE**.
+
+El dinero llega directo a la cuenta del comerciante. Marchante guarda solo el
+nombre del titular y los últimos 4 números de la CLABE; la CLABE completa va a
+pey y no se guarda (ADR-44). El estado se revisa con pey de tres formas: el
+webhook `bank.account.updated` (sin creerle al contenido del webhook), cada
+pasada de la recuperación de pagos y al abrir la página del puesto (máximo una
+vez por minuto). Mientras la cuenta no está activa, el cartel, el QR y la Caja
+dicen «Tu puesto todavía no puede cobrar.»
+
+Los puestos que ya existían y los que crea el administrador quedan como
+**legacy**: cobran con la cuenta de la API como siempre y no cambian (ADR-45).
+En `/admin` se ve el estado de la cuenta de cada puesto y, si falló, el
+mensaje de pey.
+
+**Ayuda.** Con `SUPPORT_WHATSAPP_E164` (solo dígitos, por ejemplo
+`52XXXXXXXXXX`), `/entrar`, las pantallas de registro y la página del puesto
+muestran **Ayuda**, que abre WhatsApp con «Hola, necesito ayuda con Marchante.
+Estoy en: <paso>. Mi puesto: <nombre>.» (nunca un teléfono, CLABE ni token).
+Sin la variable, el botón no aparece.
 
 ## Celulares: una Caja por trabajador
 

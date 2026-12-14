@@ -143,6 +143,20 @@ exact public URL.
 **Lost phone:** in `/admin`, on that stall, press "Cerrar sesión en todos sus
 celulares"; the owner then logs in again at `/entrar` (ADR-41).
 
+**Self-service signup (SPEC 10).** Any Mexican number can now get a code and
+create a stall, so the Twilio limits above are what bounds SMS cost. Each new
+stall registers the merchant's bank account with pey (`POST /bank-account`)
+using the same `PEY_API_KEY`; no other secret is needed for that. Optional:
+the "Ayuda" button's WhatsApp number, digits only, country code first:
+
+```bash
+fly secrets set -a marchante --stage SUPPORT_WHATSAPP_E164='52XXXXXXXXXX'
+```
+
+Without it the button is hidden. It is shown publicly (`GET /api/public/config`).
+Migration 0006 runs as the release command; every existing stall becomes
+"legacy" and keeps charging as before.
+
 Until then every webhook is rejected with 401, which is the safe default.
 
 Check what is set (this shows names only, not values):
@@ -153,7 +167,8 @@ fly secrets list -a marchante
 
 Expected: `ADMIN_TOKEN`, `APP_BASE_URL`, `DATABASE_URL`, `PAYER_FINGERPRINT_PEPPER`,
 `PEY_API_KEY`, and, for the owner login, `TWILIO_ACCOUNT_SID`,
-`TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`.
+`TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID`; optionally
+`SUPPORT_WHATSAPP_E164`.
 
 ## 5. Deploy
 
@@ -182,6 +197,10 @@ fly secrets set -a marchante PEY_WEBHOOK_SECRET='<whsec_...>'
 ```
 
 Setting a secret without `--stage` restarts the machine with the new value.
+
+The same webhook URL receives `bank.account.updated` (a merchant's bank
+account became ACTIVE, SPEC 10); nothing more to configure. If it never
+arrives, the recovery loop still asks pey for every account in review.
 
 You are ready for `RUNBOOK_first_real_payment.md`.
 
