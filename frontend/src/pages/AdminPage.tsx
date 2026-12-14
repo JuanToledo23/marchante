@@ -25,11 +25,43 @@ function errorText(err: unknown): string {
   return err instanceof ApiError ? err.message : GENERIC_ERROR;
 }
 
-type Notice = { kind: "error" | "ok"; text: string } | null;
+/** `at`: the screen (URL hash) it belongs to; it is not shown on any other. */
+type Notice = { kind: "error" | "ok"; text: string; at?: string } | null;
+
+const currentHash = () => window.location.hash.replace(/^#/, "");
+
+/** What the admin screen shows after sign-in (SPEC 11), kept in the URL hash. */
+type AdminView = { screen: "list" } | { screen: "new" } | { screen: "stall"; publicId: string };
+
+export function parseAdminHash(hash: string): AdminView {
+  const h = hash.replace(/^#/, "");
+  if (h === "nuevo") return { screen: "new" };
+  if (h.startsWith("puesto/") && h.length > "puesto/".length) {
+    return { screen: "stall", publicId: decodeURIComponent(h.slice("puesto/".length)) };
+  }
+  return { screen: "list" };
+}
+
+const stallHash = (publicId: string) => `#puesto/${encodeURIComponent(publicId)}`;
+
+function useAdminView(): AdminView {
+  const [view, setView] = useState<AdminView>(() => parseAdminHash(window.location.hash));
+  useEffect(() => {
+    const onHash = () => {
+      setView(parseAdminHash(window.location.hash));
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  return view;
+}
 
 /**
- * Two steps, one primary action each: first the admin token ("Entrar"), checked
- * once against the API; then the "Nuevo puesto" form and the list of stalls.
+ * Sign-in first ("Entrar"), checked once against the API. Then (SPEC 11) three
+ * screens: "Puestos" (search and one row per stall), a stall's detail ("Abrir",
+ * "Dueño", "Cuenta") and "Nuevo puesto". The search text survives going to a
+ * stall and back.
  */
 export default function AdminPage() {
   const [token, setToken] = useState("");
@@ -37,6 +69,8 @@ export default function AdminPage() {
   const [stalls, setStalls] = useState<AdminStall[] | null>(null);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [query, setQuery] = useState("");
+  const view = useAdminView();
 
   const checkedStoredToken = useRef(false);
 
@@ -73,6 +107,14 @@ export default function AdminPage() {
     setNotice(text ? { kind: "error", text } : null);
   }
 
+  const onError = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) signOut(err.message);
+  };
+  // A notice belongs to the screen it was shown on.
+  const here = notice && (notice.at ?? currentHash()) === currentHash() ? notice : null;
+  const replaceStall = (stall: AdminStall) =>
+    setStalls((current) => (current ?? []).map((s) => (s.public_id === stall.public_id ? stall : s)));
+
   if (!token) {
     return (
       <main className="screen admin">
@@ -104,38 +146,70 @@ export default function AdminPage() {
     );
   }
 
+  if (view.screen === "new") {
+    return (
+      <main className="screen admin">
+        <BackLink />
+        <NewStallForm
+          token={token}
+          onCreated={(stall) => {
+            setStalls((current) => [stall, ...(current ?? []).filter((s) => s.public_id !== stall.public_id)]);
+            setNotice({
+              kind: "ok",
+              text: `Listo: se creó «${stall.name}». Abre su Caja en el celular del puesto.`,
+              at: stallHash(stall.public_id).slice(1),
+            });
+            window.location.hash = stallHash(stall.public_id);
+          }}
+          onError={(err) => {
+            if (err instanceof ApiError && err.status === 401) signOut(err.message);
+            else setNotice({ kind: "error", text: errorText(err), at: currentHash() });
+          }}
+          onStart={() => setNotice(null)}
+        />
+        <NoticeLine notice={here} />
+      </main>
+    );
+  }
+
+  if (view.screen === "stall") {
+    const stall = (stalls ?? []).find((s) => s.public_id === view.publicId);
+    return (
+      <main className="screen admin">
+        <BackLink />
+        <NoticeLine notice={here} />
+        {stall ? (
+          <StallDetail token={token} stall={stall} onChanged={replaceStall} onError={onError} />
+        ) : (
+          <p className="card">No encontramos ese puesto.</p>
+        )}
+      </main>
+    );
+  }
+
   return (
     <main className="screen admin">
-      <p className="eyebrow">Marchante</p>
-      <h1>Puestos</h1>
-      <NewStallForm
-        token={token}
-        onCreated={(stall) => {
-          setStalls((current) => [stall, ...(current ?? []).filter((s) => s.public_id !== stall.public_id)]);
-          setNotice({ kind: "ok", text: `Listo: se creó «${stall.name}». Abre su Caja en el celular del puesto.` });
-        }}
-        onError={(err) => {
-          if (err instanceof ApiError && err.status === 401) signOut(err.message);
-          else setNotice({ kind: "error", text: errorText(err) });
-        }}
-        onStart={() => setNotice(null)}
-      />
-      <NoticeLine notice={notice} />
-      <StallList
-        token={token}
-        stalls={stalls ?? []}
-        highlight={notice?.kind === "ok" ? stalls?.[0]?.public_id : undefined}
-        onRenewed={(stall) =>
-          setStalls((current) => (current ?? []).map((s) => (s.public_id === stall.public_id ? stall : s)))
-        }
-        onError={(err) => {
-          if (err instanceof ApiError && err.status === 401) signOut(err.message);
-        }}
-      />
-      <button type="button" className="link-button" onClick={() => signOut()}>
-        Cambiar token
-      </button>
+      <header className="admin-header">
+        <div>
+          <p className="eyebrow">Marchante</p>
+          <h1>Puestos</h1>
+        </div>
+        <button type="button" className="link-button" onClick={() => signOut()}>
+          Cambiar token
+        </button>
+      </header>
+      <NoticeLine notice={here} />
+      <StallList stalls={stalls ?? []} query={query} onQuery={setQuery} />
     </main>
+  );
+}
+
+/** Back to the list; the list keeps its search text (it lives in the page). */
+function BackLink() {
+  return (
+    <a className="link-button admin-back" href="#">
+      ← Volver
+    </a>
   );
 }
 
@@ -177,7 +251,7 @@ function NewStallForm(props: {
 
   return (
     <form onSubmit={submit} className="card" aria-busy={busy}>
-      <h2>Nuevo puesto</h2>
+      <h1>Nuevo puesto</h1>
       <label className="field">
         <span>Nombre del puesto</span>
         <input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
@@ -193,53 +267,147 @@ function NewStallForm(props: {
   );
 }
 
-function StallList(props: {
+// --- The list -------------------------------------------------------------------
+
+/** Active or legacy with a QR: the cartel, QR page and Caja work (as the server's `can_charge`). */
+export function adminCanCharge(stall: AdminStall): boolean {
+  return (stall.bank_status === "active" || stall.bank_status === "legacy") && stall.has_qr;
+}
+
+export type ChipTone = "ok" | "review" | "error" | "none" | "demo";
+
+/** The status chip of a row (SPEC 11). */
+export function stallChip(stall: AdminStall): { label: string; tone: ChipTone } {
+  if (stall.is_demo) return { label: "Demostración", tone: "demo" };
+  if (adminCanCharge(stall)) return { label: "Puede cobrar", tone: "ok" };
+  if (stall.bank_status === "pending" || stall.bank_status === "processing") return { label: "En revisión", tone: "review" };
+  if (stall.bank_status === "error") return { label: "Con error", tone: "error" };
+  return { label: "Sin cuenta", tone: "none" };
+}
+
+function StatusChip({ stall }: { stall: AdminStall }) {
+  const chip = stallChip(stall);
+  return <span className={`chip chip-${chip.tone}`}>{chip.label}</span>;
+}
+
+const fold = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Stalls whose name (ignoring case and accents) or owner phone contains what was typed. */
+export function filterStalls(stalls: AdminStall[], query: string): AdminStall[] {
+  const q = fold(query.trim());
+  if (!q) return stalls;
+  // Only digits typed: also the owner phone.
+  const digits = /^[\d\s]+$/.test(q) ? q.replace(/\s/g, "") : "";
+  return stalls.filter((s) => fold(s.name).includes(q) || (digits !== "" && (s.owner_phone ?? "").includes(digits)));
+}
+
+/** "•••• 5678": never the whole number on the list. */
+export function maskPhone(phone: string | null): string | null {
+  return phone ? `•••• ${phone.slice(-4)}` : null;
+}
+
+function StallList(props: { stalls: AdminStall[]; query: string; onQuery: (q: string) => void }) {
+  const shown = filterStalls(props.stalls, props.query);
+  return (
+    <>
+      <section className="card admin-list" aria-label="Lista de puestos">
+        <a className="primary button-link" href="#nuevo">
+          Nuevo puesto
+        </a>
+        <label className="field">
+          <span>Buscar por nombre o celular</span>
+          <input type="search" value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
+        </label>
+        {props.stalls.length === 0 && <p className="hint">Todavía no hay puestos.</p>}
+        {props.stalls.length > 0 && shown.length === 0 && <p className="hint">Ningún puesto coincide.</p>}
+        <ul className="admin-rows">
+          {shown.map((s) => (
+            <li key={s.public_id}>
+              <a className="admin-row" href={stallHash(s.public_id)}>
+                <span className="admin-row-name">{s.name}</span>
+                <span className="admin-row-meta">
+                  <StatusChip stall={s} />
+                  {s.owner_phone && (
+                    <span className="admin-row-phone">
+                      <span className="visually-hidden">Celular que termina en </span>
+                      <span aria-hidden="true">{maskPhone(s.owner_phone)}</span>
+                      <span className="visually-hidden">{s.owner_phone.slice(-4)}</span>
+                    </span>
+                  )}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
+// --- One stall --------------------------------------------------------------------
+
+/** "Abrir", "Dueño" and "Cuenta" (SPEC 11): only the actions that apply to this stall. */
+export function StallDetail(props: {
   token: string;
-  stalls: AdminStall[];
-  highlight?: string;
-  onRenewed: (stall: AdminStall) => void;
+  stall: AdminStall;
+  onChanged: (stall: AdminStall) => void;
   onError: (err: unknown) => void;
 }) {
-  const { stalls, highlight } = props;
-  if (stalls.length === 0) return <p className="hint">Todavía no hay puestos.</p>;
+  const { stall } = props;
+  const canCharge = adminCanCharge(stall);
+  // Relative links: they follow the host and port this page is open on.
+  const links = canCharge
+    ? [
+        { label: "Página del QR", href: stall.qr_path },
+        { label: "Cartel", href: `/cartel/${stall.public_id}` },
+        { label: "Caja", href: stall.caja_path },
+        // With an owner phone the owner link only says "ahora con tu celular".
+        ...(stall.owner_phone ? [] : [{ label: "Panel del dueño", href: stall.owner_path }]),
+      ]
+    : [];
   return (
-    <section aria-labelledby="stalls-title">
-      <h2 id="stalls-title" className="eyebrow">
-        Puestos creados
-      </h2>
-      <ul className="stall-list">
-        {stalls.map((s) => (
-          <li key={s.public_id} className={`card${s.public_id === highlight ? " new" : ""}`}>
-            <strong>{s.name}</strong>
-            <BankStatusLine stall={s} />
-            {/* Relative links: they follow the host and port this page is open on. */}
-            <a href={s.qr_path} target="_blank" rel="noopener noreferrer">
-              Página del QR
-            </a>
-            <a href={s.caja_path} target="_blank" rel="noopener noreferrer">
-              Caja (privado)
-            </a>
-            <a href={s.owner_path} target="_blank" rel="noopener noreferrer">
-              Dueño (privado)
-            </a>
-            <a href={`/cartel/${s.public_id}`} target="_blank" rel="noopener noreferrer">
-              Cartel
-            </a>
-            <RenewOwnerLink token={props.token} stall={s} onRenewed={props.onRenewed} onError={props.onError} />
-            {!s.is_demo && (
-              <OwnerPhone token={props.token} stall={s} onChanged={props.onRenewed} onError={props.onError} />
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <>
+      <header className="admin-detail-header">
+        <h1>{stall.name}</h1>
+        <StatusChip stall={stall} />
+      </header>
+      {links.length > 0 && (
+        <section className="card" aria-labelledby="abrir-title">
+          <h2 id="abrir-title">Abrir</h2>
+          <div className="admin-open">
+            {links.map((l) => (
+              <a key={l.label} className="secondary button-link" href={l.href} target="_blank" rel="noopener noreferrer">
+                {l.label}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="card" aria-labelledby="dueno-title">
+        <h2 id="dueno-title">Dueño</h2>
+        {!stall.is_demo && (
+          <OwnerPhone token={props.token} stall={stall} onChanged={props.onChanged} onError={props.onError} />
+        )}
+        {!stall.owner_phone && (
+          <RenewOwnerLink token={props.token} stall={stall} onRenewed={props.onChanged} onError={props.onError} />
+        )}
+      </section>
+      <section className="card" aria-labelledby="cuenta-title">
+        <h2 id="cuenta-title">Cuenta</h2>
+        <BankStatusLine stall={stall} />
+      </section>
+    </>
   );
 }
 
 /**
  * "Renovar enlace del dueño" (SPEC 06 section 3): after a confirmation, a new
  * owner link; the old one stops working at once. The new link is shown here
- * once, and the card's "Dueño (privado)" link points at it from now on.
+ * once, and the "Panel del dueño" link points at it from now on.
  */
 function RenewOwnerLink(props: {
   token: string;
@@ -405,25 +573,25 @@ export function OwnerPhone(props: {
   );
 }
 
-/** SPEC 10: the stall's bank account, and pey's error message when it failed. */
-const BANK_STATUS_TEXT: Record<AdminStall["bank_status"], string> = {
-  legacy: "Cuenta: la de la plataforma (legacy)",
-  none: "Cuenta: sin registrar",
-  pending: "Cuenta: pendiente",
-  processing: "Cuenta: en registro con Banxico",
-  active: "Cuenta: activa",
-  error: "Cuenta: error",
+/** SPEC 10: the stall's bank account as a chip (SPEC 11), then its bank and pey's message. */
+const BANK_STATUS_CHIP: Record<AdminStall["bank_status"], { label: string; tone: ChipTone }> = {
+  legacy: { label: "De la plataforma (legacy)", tone: "ok" },
+  none: { label: "Sin registrar", tone: "none" },
+  pending: { label: "Pendiente", tone: "review" },
+  processing: { label: "En registro con Banxico", tone: "review" },
+  active: { label: "Activa", tone: "ok" },
+  error: { label: "Error", tone: "error" },
 };
 
 export function BankStatusLine({ stall }: { stall: AdminStall }) {
+  const chip = BANK_STATUS_CHIP[stall.bank_status] ?? { label: stall.bank_status, tone: "none" as const };
   const detail = [stall.bank_name, stall.clabe_last4 ? `termina en ${stall.clabe_last4}` : null].filter(Boolean).join(" · ");
   return (
-    <p className="hint admin-bank">
-      {BANK_STATUS_TEXT[stall.bank_status] ?? stall.bank_status}
-      {detail && ` (${detail})`}
-      {stall.bank_status === "error" && stall.bank_error_message && <> — pey: {stall.bank_error_message}</>}
-      {/* A refused submission leaves the status as it was, with pey's reason (ADR-48). */}
-      {stall.bank_status !== "error" && stall.bank_error_message && <> — {stall.bank_error_message}</>}
-    </p>
+    <div className="admin-bank">
+      <span className={`chip chip-${chip.tone}`}>{chip.label}</span>
+      {detail && <p>{detail}</p>}
+      {/* pey's reason: an error, or a refused submission that left the status as it was (ADR-48). */}
+      {stall.bank_error_message && <p>pey: {stall.bank_error_message}</p>}
+    </div>
   );
 }
