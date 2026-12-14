@@ -15,6 +15,10 @@ export interface PaymentEvent {
   pilon_reward: boolean;
   /** The stall's current "Decir cuántas lleva" setting when the event was sent. */
   say_progress: boolean;
+  /** SPEC 12: the Caja's amount charge whose code was paid (null: the stall's fixed QR). */
+  amount_charge_id?: number | null;
+  /** SPEC 12: the same amount code was paid more than once (live events only). */
+  amount_charge_repeat?: boolean;
   /** Present on live/replayed SSE events; the server clock at send time. */
   server_now?: string;
 }

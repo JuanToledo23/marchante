@@ -94,6 +94,15 @@ export interface CajaPayments {
   server_now: string;
 }
 
+/** SPEC 12: a code for an exact amount, shown on the Caja's screen. */
+export interface AmountCharge {
+  id: number;
+  amount_centavos: number;
+  qr_string: string;
+  expires_at: string;
+  server_now: string;
+}
+
 export interface CajaStall {
   name: string;
   /** "Caja N": which of the stall's phones this link is (SPEC 06). */
@@ -183,6 +192,14 @@ export const api = {
   cajaPayments: (token: string) => request<CajaPayments>(`/api/caja/${encodeURIComponent(token)}/payments`),
   cajaEventsUrl: (token: string, after: number) =>
     `/api/caja/${encodeURIComponent(token)}/events?after=${after}`,
+  createAmountCharge: (token: string, amountCentavos: number) =>
+    request<AmountCharge>(`/api/caja/${encodeURIComponent(token)}/cobros`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ amount_centavos: amountCentavos }),
+    }),
+  cancelAmountCharge: (token: string, id: number) =>
+    request<{ cancelled: true }>(`/api/caja/${encodeURIComponent(token)}/cobros/${id}/cancelar`, { method: "POST" }),
   listStalls: (adminToken: string) =>
     request<AdminStall[]>("/api/admin/stalls", { headers: { "X-Admin-Token": adminToken } }),
   renewOwnerLink: (adminToken: string, publicId: string) =>

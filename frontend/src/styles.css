@@ -3434,3 +3434,124 @@ a.button-link {
   border: 2px dashed var(--borde-fuerte);
   color: var(--negro);
 }
+
+/* SPEC 12 Part A: "Cobrar con monto" in the Caja */
+
+.charge-card {
+  text-align: center;
+  align-items: stretch;
+}
+
+.charge-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.charge-typed {
+  margin: 0;
+  font-size: 3.5rem; /* 63 px: readable from across the stall */
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.key {
+  appearance: none;
+  min-height: 64px;
+  border-radius: 14px;
+  border: 2px solid var(--borde-fuerte);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.key:active {
+  background: var(--green-soft);
+}
+
+.key:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.key-del {
+  font-size: 1.75rem;
+}
+
+.charge-back {
+  align-self: center;
+}
+
+/* The code as large as the screen allows, leaving room for its title, the
+   line under it, the countdown and "Cancelar" without scrolling. */
+.qr-box.charge-qr {
+  display: flex;
+  justify-content: center;
+}
+
+.qr-box.charge-qr svg {
+  width: min(100%, max(240px, calc(100dvh - 410px)));
+  min-width: 0;
+  max-width: 100%;
+}
+
+.charge-scan {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.charge-countdown {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.charge-paid {
+  border: 3px solid var(--green);
+}
+
+.charge-paid-text {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.charge-paid-text strong {
+  display: block;
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.charge-expired-text {
+  margin: 0.5rem 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.charge-repeat {
+  border: 3px solid var(--amber);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.charge-repeat p {
+  margin: 0;
+}

@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { classifyPayment } from "../lib/ageRule";
+import {
+  KEYPAD_START,
+  PAID_RETURN_MS,
+  CHARGE_TEXT,
+  afterPayment,
+  afterTick,
+  amountError,
+  localExpiry,
+  pressKey,
+  typedCentavos,
+  type ChargeScreen,
+  type KeypadKey,
+} from "../lib/amountCharge";
 import { AnnouncementQueue } from "../lib/announcementQueue";
 import { ApiError, api } from "../lib/api";
 import {
@@ -28,6 +41,7 @@ import { MESSAGE_CLIPS, VoiceBank, chalanSpeaker, webAudioOutput } from "../lib/
 import { GiftIcon } from "../components/Icons";
 import InstallInvite from "../components/InstallInvite";
 import Wordmark from "../components/Wordmark";
+import { ChargeCode, ChargeExpired, ChargeKeypad, ChargePaid, RepeatNotice } from "./CajaCharge";
 import NotFound from "./NotFound";
 import { NotReadyScreen } from "./SetupScreens";
 
@@ -59,6 +73,10 @@ export default function CajaPage() {
   const [active, setActive] = useState(false);
   const [conn, setConn] = useState<ConnectionState>(initialConnection);
   const [payments, setPayments] = useState<ListedPayment[]>([]);
+  // "Cobrar con monto" (SPEC 12): null is the Caja's main screen.
+  const [charge, setCharge] = useState<ChargeScreen | null>(null);
+  const [repeatNotice, setRepeatNotice] = useState(false);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
   // The Chalán's recorded voice; without its manifest, the phone's voice as before.
   const voiceRef = useRef<VoiceBank | null>(null);
@@ -150,6 +168,9 @@ export default function CajaPage() {
       const offline = classifyPayment(event) === "silent";
       if (offline) queue.markSeen(event.id);
       else queue.enqueuePayment(event.id, event.amount_centavos, event.bank_name, pilonFromEvent(event));
+      // SPEC 12: the code on screen was paid; a code paid twice is said on every Caja.
+      setCharge((current) => afterPayment(current, event));
+      if (event.amount_charge_repeat) setRepeatNotice(true);
       setPayments((current) => {
         if (current.some((p) => p.id === event.id)) return current;
         return [{ ...event, offline, live: !offline }, ...current].sort((a, b) => b.id - a.id).slice(0, LIST_MAX);
@@ -278,6 +299,76 @@ export default function CajaPage() {
     };
   }, [active, dispatch, requestWakeLock]);
 
+  // The code's countdown, once a second while it is on screen.
+  const showingCode = charge?.screen === "code";
+  useEffect(() => {
+    if (!showingCode) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setClockNow(now);
+      setCharge((current) => afterTick(current, now));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [showingCode]);
+
+  // "Cobrado" goes back to the Caja's main screen by itself.
+  const showingPaid = charge?.screen === "paid";
+  useEffect(() => {
+    if (!showingPaid) return;
+    const id = window.setTimeout(() => setCharge(null), PAID_RETURN_MS);
+    return () => window.clearTimeout(id);
+  }, [showingPaid]);
+
+  function pressChargeKey(key: KeypadKey) {
+    setCharge((current) =>
+      current?.screen === "keypad" && !current.busy ? { ...current, typed: pressKey(current.typed, key), error: null } : current,
+    );
+  }
+
+  async function createCharge() {
+    if (charge?.screen !== "keypad" || charge.busy) return;
+    const problem = amountError(charge.typed);
+    const centavos = typedCentavos(charge.typed);
+    if (problem || centavos === null) {
+      setCharge({ ...charge, error: problem ?? CHARGE_TEXT.amountError });
+      return;
+    }
+    if (connRef.current.status === "disconnected") return;
+    const typed = charge.typed;
+    setCharge({ screen: "keypad", typed, error: null, busy: true });
+    try {
+      const created = await api.createAmountCharge(token, centavos);
+      const now = Date.now();
+      setClockNow(now);
+      setCharge((current) =>
+        current?.screen === "keypad"
+          ? {
+              screen: "code",
+              id: created.id,
+              amountCentavos: created.amount_centavos,
+              qrString: created.qr_string,
+              expiresAt: localExpiry(created.expires_at, created.server_now, now),
+            }
+          : current,
+      );
+    } catch (err) {
+      if (isNoAccess(err)) {
+        loseAccess();
+        return;
+      }
+      const message = err instanceof ApiError ? err.message : CHARGE_TEXT.failed;
+      setCharge((current) => (current?.screen === "keypad" ? { screen: "keypad", typed, error: message, busy: false } : current));
+    }
+  }
+
+  function cancelCharge() {
+    if (charge?.screen === "code") {
+      // Local only (pey has no cancel); a payment to it is still recorded and announced.
+      api.cancelAmountCharge(token, charge.id).catch(() => undefined);
+    }
+    setCharge(null);
+  }
+
   useEffect(
     () => () => {
       sourceRef.current?.close();
@@ -332,23 +423,62 @@ export default function CajaPage() {
   // recovered) goes to the list only, unless nothing else is there.
   const last = payments.find((p) => !p.offline) ?? payments[0];
   const offline = conn.status === "disconnected";
+  const header = (
+    <header className="caja-header">
+      <span className="stall-name-small">{stall.name}</span>
+      {!offline && (
+        <span className={`status${conn.status === "connected" ? "" : " waiting-net"}`} role="status" aria-live="polite">
+          {conn.status === "connected" ? "Conectado" : "Conectando…"}
+        </span>
+      )}
+    </header>
+  );
+  const offlineBanner = offline && (
+    <div className="offline-banner" role="alert">
+      <strong>Sin conexión</strong>
+      <p>Revisa el internet del celular. Los pagos aparecerán al volver la conexión.</p>
+    </div>
+  );
+  const repeat = repeatNotice && <RepeatNotice onDismiss={() => setRepeatNotice(false)} />;
+
+  if (charge) {
+    // One charge screen at a time; payments keep arriving and being said underneath.
+    return (
+      <main className="screen caja caja-charge">
+        {header}
+        {offlineBanner}
+        {repeat}
+        {charge.screen === "keypad" && (
+          <ChargeKeypad
+            typed={charge.typed}
+            error={charge.error}
+            busy={charge.busy}
+            offline={offline}
+            onKey={pressChargeKey}
+            onSubmit={() => void createCharge()}
+            onBack={() => setCharge(null)}
+          />
+        )}
+        {charge.screen === "code" && (
+          <ChargeCode
+            amountCentavos={charge.amountCentavos}
+            qrString={charge.qrString}
+            remainingMs={charge.expiresAt - clockNow}
+            onCancel={cancelCharge}
+          />
+        )}
+        {charge.screen === "paid" && <ChargePaid amountCentavos={charge.amountCentavos} onAgain={() => setCharge(KEYPAD_START)} />}
+        {charge.screen === "expired" && <ChargeExpired onAgain={() => setCharge(KEYPAD_START)} onBack={() => setCharge(null)} />}
+      </main>
+    );
+  }
+
   return (
     <main className="screen caja">
-      <header className="caja-header">
-        <span className="stall-name-small">{stall.name}</span>
-        {!offline && (
-          <span className={`status${conn.status === "connected" ? "" : " waiting-net"}`} role="status" aria-live="polite">
-            {conn.status === "connected" ? "Conectado" : "Conectando…"}
-          </span>
-        )}
-      </header>
+      {header}
 
-      {offline && (
-        <div className="offline-banner" role="alert">
-          <strong>Sin conexión</strong>
-          <p>Revisa el internet del celular. Los pagos aparecerán al volver la conexión.</p>
-        </div>
-      )}
+      {offlineBanner}
+      {repeat}
 
       <section className="last" aria-live="polite" aria-label="Último pago">
         {last ? (
@@ -381,6 +511,11 @@ export default function CajaPage() {
         onClick={() => last && queue.repeat(last.id, last.amount_centavos, last.bank_name, pilonFromEvent(last))}
       >
         Repetir último
+      </button>
+
+      {/* SPEC 12: secondary to the fixed QR, which stays as it is. */}
+      <button className="secondary" disabled={offline} onClick={() => setCharge(KEYPAD_START)}>
+        {CHARGE_TEXT.open}
       </button>
 
       {payments.length > 0 && (
