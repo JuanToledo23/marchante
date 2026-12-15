@@ -49,9 +49,11 @@ COOKIE_NAME = "marchante_owner"
 SESSION_DAYS = 90
 SESSION_MAX_AGE = SESSION_DAYS * 24 * 60 * 60
 
-# Rate limits on "Mandarme el código", checked before the verifier is called.
-PHONE_LIMITS = ((timedelta(minutes=15), 3), (timedelta(hours=24), 6))
-IP_LIMIT = (timedelta(hours=1), 10)
+# Rate limits on "Mandarme el código", checked before the verifier is called. The
+# counts come from settings (ADR-54); the windows and the gap are fixed.
+PHONE_SHORT_WINDOW = timedelta(minutes=15)
+PHONE_DAY_WINDOW = timedelta(hours=24)
+IP_WINDOW = timedelta(hours=1)
 RESEND_GAP = timedelta(seconds=60)
 # Rows older than the longest window are useless; they are deleted (privacy notice).
 REQUESTS_KEPT = timedelta(hours=24)
@@ -67,7 +69,13 @@ CHECKS_WINDOW_SECONDS = 15 * 60
 ERR_NUMBER = "Escribe tu número de 10 dígitos."
 ERR_CODE = "Ese código no es. Revísalo e intenta otra vez."
 ERR_EXPIRED = "El código ya venció. Pide uno nuevo."
+# Code checks (ours or Twilio's) and a provider refusal of a send.
 ERR_TOO_MANY = "Muchos intentos. Espera unos minutos e intenta otra vez."
+# Code requests: one text per limit, so the page says what is true (ADR-54).
+ERR_RESEND_GAP = "Acabamos de mandarte un código. Espera un minuto para pedir otro."
+ERR_PHONE_SHORT = "Pediste varios códigos seguidos. Espera 15 minutos e intenta otra vez."
+ERR_PHONE_DAY = "Ya pediste muchos códigos hoy. Intenta mañana o toca Ayuda."
+ERR_IP_HOUR = "Muchos intentos desde esta conexión. Espera una hora o toca Ayuda."
 ERR_SERVICE = "No pudimos mandar el mensaje. Intenta otra vez en un momento."
 ERR_ORIGIN = "Origen no permitido."
 ERR_NO_SESSION = "Entra con tu celular."
@@ -114,6 +122,11 @@ class CheckLimiter:
                 return False
             window.append(now)
             return True
+
+    def forget(self, phone: str) -> None:
+        """Drop this phone's checks (admin "Desbloquear códigos")."""
+        with self._lock:
+            self._checks.pop(phone, None)
 
     def reset(self) -> None:
         with self._lock:
@@ -293,24 +306,28 @@ async def request_code(
         log.warning("login code refused: daily SMS cap of %d reached", get_settings().sms_daily_cap)
         raise HTTPException(status_code=503, detail=ERR_SERVICE)
 
-    # Per address, every attempt counts: it bounds how many numbers one address
-    # can try. Any valid Mexican number gets a code (open signup, ADR-42), so
-    # these limits are what protects the SMS cost.
-    window, limit = IP_LIMIT
-    if await _count_since(session, LoginCodeRequest.ip, ip, now - window) >= limit:
-        await session.rollback()
-        raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+    # Per phone and per address. Any valid Mexican number gets a code (open
+    # signup, ADR-42), so these limits are what protects the SMS cost; per
+    # address every attempt counts, which bounds how many numbers one address can
+    # try. Checked from the longest wait to the shortest, so when several apply
+    # the message names the one that really decides when to try again (ADR-54).
+    settings = get_settings()
+    checks = (
+        (LoginCodeRequest.phone_e164, phone, PHONE_DAY_WINDOW, settings.login_codes_per_phone_day, ERR_PHONE_DAY),
+        (LoginCodeRequest.ip, ip, IP_WINDOW, settings.login_codes_per_ip_hour, ERR_IP_HOUR),
+        (LoginCodeRequest.phone_e164, phone, PHONE_SHORT_WINDOW, settings.login_codes_per_phone_15min, ERR_PHONE_SHORT),
+    )
+    for column, value, window, limit, message in checks:
+        if await _count_since(session, column, value, now - window) >= limit:
+            await session.rollback()
+            raise HTTPException(status_code=429, detail=message)
 
     last = await session.scalar(
         select(func.max(LoginCodeRequest.created_at)).where(LoginCodeRequest.phone_e164 == phone)
     )
     if last is not None and now - last < RESEND_GAP:
         await session.rollback()
-        raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
-    for window, limit in PHONE_LIMITS:
-        if await _count_since(session, LoginCodeRequest.phone_e164, phone, now - window) >= limit:
-            await session.rollback()
-            raise HTTPException(status_code=429, detail=ERR_TOO_MANY)
+        raise HTTPException(status_code=429, detail=ERR_RESEND_GAP)
 
     # Recorded before the provider is called: a failed send still counts. The
     # commit ends the locked transaction; only then is the verifier called.

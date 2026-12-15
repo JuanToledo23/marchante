@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     # Most codes sent in any 24 hours, all numbers together (cost ceiling, ADR-43).
     # At the cap "Mandarme el código" answers 503 without calling the provider.
     sms_daily_cap: int = 200
+    # Codes one phone or one address may ask for (ADR-54). The 60-second gap
+    # between two codes for one phone and the code-check limit are fixed.
+    login_codes_per_phone_15min: int = 5
+    login_codes_per_phone_day: int = 20
+    login_codes_per_ip_hour: int = 30
     # SPEC 10: the "Ayuda" button's WhatsApp number, digits only (e.g. 52XXXXXXXXXX).
     # Empty hides the button. Public on purpose (GET /api/public/config).
     support_whatsapp_e164: str = ""

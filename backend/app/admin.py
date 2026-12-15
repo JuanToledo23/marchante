@@ -1,5 +1,5 @@
 """Admin API: create and list stalls, renew an owner link, link an owner's phone,
-cut off an owner's sessions.
+cut off an owner's sessions, unblock an owner's login codes.
 
 Protected by the X-Admin-Token header.
 """
@@ -13,13 +13,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import pey_client
 from app.config import get_settings
 from app.db import session_dep
-from app.models import BANK_LEGACY, Device, Owner, OwnerSession, Stall, stall_numref_seq
+from app.models import BANK_LEGACY, Device, LoginCodeRequest, Owner, OwnerSession, Stall, stall_numref_seq
 from app.phones import mask, national, normalize_mx_phone
 from app.security import admin_limiter, tokens_match
 from app.serializers import iso
@@ -357,3 +357,27 @@ async def revoke_stall_owner_sessions(
     await session.commit()
     log.info("stall %s: %d owner sessions revoked by admin", stall.public_id, revoked)
     return {"revoked": revoked}
+
+
+@router.post("/stalls/{public_id}/login-codes/unblock", dependencies=[Depends(require_admin)])
+async def unblock_owner_login_codes(
+    public_id: str, session: Annotated[AsyncSession, Depends(session_dep)]
+) -> dict[str, Any]:
+    """"Desbloquear códigos" (ADR-54): forget the code requests of this stall's
+    owner phone and its code checks, so the owner can ask for a code at once.
+    Those rows also counted toward the global daily cap; they stop counting."""
+    # Imported here: app.owner_auth imports this module (client_ip).
+    from app.owner_auth import check_limiter
+
+    stall = await session.scalar(select(Stall).where(Stall.public_id == public_id))
+    if stall is None:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado")
+    phone = await _owner_phone(session, stall)
+    if phone is None:
+        raise HTTPException(status_code=409, detail=NO_OWNER)
+    result = await session.execute(delete(LoginCodeRequest).where(LoginCodeRequest.phone_e164 == phone))
+    await session.commit()
+    check_limiter.forget(phone)
+    deleted = result.rowcount or 0
+    log.info("stall %s: login codes unblocked for %s (%d requests deleted)", stall.public_id, mask(phone), deleted)
+    return {"deleted": deleted}

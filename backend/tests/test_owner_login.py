@@ -8,13 +8,17 @@ import respx
 from sqlalchemy import text
 
 from app import verifier as verifier_module
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db import get_engine
 from app.main import app
 from app.owner_auth import (
     COOKIE_NAME,
     ERR_CODE,
+    ERR_IP_HOUR,
     ERR_NUMBER,
+    ERR_PHONE_DAY,
+    ERR_PHONE_SHORT,
+    ERR_RESEND_GAP,
     ERR_SERVICE,
     ERR_TOO_MANY,
     check_limiter,
@@ -152,35 +156,83 @@ async def test_sixty_seconds_between_two_requests(https_client):
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
     again = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
     assert again.status_code == 429
-    assert again.json()["detail"] == ERR_TOO_MANY
+    assert again.json()["detail"] == ERR_RESEND_GAP
     await backdate_requests(61)
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
 
 
-async def test_three_per_fifteen_minutes_and_six_per_day(https_client):
+async def add_requests(phone: str, ages_seconds: list[int]) -> None:
+    """Past code requests for one phone, each from its own address."""
+    async with get_engine().begin() as conn:
+        for n, age in enumerate(ages_seconds):
+            await conn.execute(
+                text(
+                    "INSERT INTO login_code_requests (phone_e164, ip, created_at) "
+                    "VALUES (:p, :ip, now() - make_interval(secs => :s))"
+                ),
+                {"p": normalize_mx_phone(phone), "ip": f"198.51.100.{n + 1}", "s": age},
+            )
+
+
+def test_limit_defaults():
+    defaults = {name: Settings.model_fields[name].default for name in Settings.model_fields}
+    assert defaults["login_codes_per_phone_15min"] == 5
+    assert defaults["login_codes_per_phone_day"] == 20
+    assert defaults["login_codes_per_ip_hour"] == 30
+    assert defaults["sms_daily_cap"] == 200
+
+
+async def test_fifteen_minute_limit_says_wait_fifteen_minutes(https_client):
     await two_owned_stalls(https_client)
-    for _ in range(3):
+    for _ in range(5):
         assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
         await backdate_requests(61)
-    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 429
-    # Past the 15 minutes: three more, then the day is used up.
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == ERR_PHONE_SHORT
+    # It was the 15-minute window: past it, the same phone gets a code.
     await backdate_requests(15 * 60)
-    for _ in range(3):
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
+
+
+async def test_fifteen_minute_limit_reads_settings(https_client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "login_codes_per_phone_15min", 2)
+    await two_owned_stalls(https_client)
+    for _ in range(2):
         assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
         await backdate_requests(61)
-    await backdate_requests(15 * 60)
-    assert await count("login_code_requests") == 6
-    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 429
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == ERR_PHONE_SHORT
 
 
-async def test_ten_per_address_per_hour(https_client):
+async def test_daily_limit_says_try_tomorrow(https_client):
+    await two_owned_stalls(https_client)
+    # 20 earlier today, all older than 15 minutes: only the daily limit applies.
+    await add_requests(PHONE_A, [3600 + 60 * n for n in range(20)])
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == ERR_PHONE_DAY
+    # Another phone from the same address is not limited.
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_B}, headers=ORIGIN)).status_code == 200
+    # When the 15-minute limit applies too, the day is what decides: it says so.
+    await add_requests(PHONE_A, [120 + 60 * n for n in range(5)])
+    resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
+    assert resp.json()["detail"] == ERR_PHONE_DAY
+    # Once those requests are a day old, the phone gets a code again.
+    await backdate_requests(24 * 3600)
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).status_code == 200
+
+
+async def test_thirty_per_address_per_hour_says_this_connection(https_client):
     await two_owned_stalls(https_client)
     ip = {**ORIGIN, "Fly-Client-IP": "203.0.113.9"}
-    for n in range(10):
+    for n in range(30):
         resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=ip)
         assert resp.status_code == 200  # open signup: every number gets a code and counts
     resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ip)
     assert resp.status_code == 429
+    assert resp.json()["detail"] == ERR_IP_HOUR
     other_ip = {**ORIGIN, "Fly-Client-IP": "203.0.113.10"}
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=other_ip)).status_code == 200
 
@@ -495,7 +547,7 @@ async def test_daily_sms_cap_stops_calling_the_provider(https_client, monkeypatc
 
 
 async def test_two_ipv6_in_one_64_share_the_address_limit(https_client):
-    for n in range(10):
+    for n in range(30):
         headers = {**ORIGIN, "Fly-Client-IP": f"2001:db8:1:2::{n + 1:x}"}
         resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=headers)
         assert resp.status_code == 200
@@ -507,3 +559,46 @@ async def test_two_ipv6_in_one_64_share_the_address_limit(https_client):
     other_64 = {**ORIGIN, "Fly-Client-IP": "2001:db8:1:3::1"}
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=other_64)).status_code == 200
     assert stored_ip("203.0.113.9") == "203.0.113.9" != stored_ip("203.0.113.10")
+
+
+# --- Admin "Desbloquear códigos" (ADR-54) --------------------------------------------
+
+
+async def test_admin_unblocks_one_owner_phone(https_client):
+    await two_owned_stalls(https_client)
+    await add_requests(PHONE_A, [3600 + 60 * n for n in range(20)])
+    await add_requests(PHONE_B, [3600])
+    for _ in range(5):
+        await https_client.post("/api/entrar/verificar", json={"phone": PHONE_A, "code": "000000"}, headers=ORIGIN)
+    assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)).json()["detail"] == ERR_PHONE_DAY
+    path = "/api/admin/stalls/pubA0001/login-codes/unblock"
+    assert (await https_client.post(path)).status_code == 401
+    assert (await https_client.post(path, headers={"X-Admin-Token": "wrong"})).status_code == 401
+    assert await count("login_code_requests") == 21
+    resp = await https_client.post(path, headers=ADMIN)
+    assert resp.status_code == 200
+    assert resp.json() == {"deleted": 20}
+    # Only that phone's rows; the other owner's stays.
+    async with get_engine().connect() as conn:
+        phones = (await conn.execute(text("SELECT phone_e164 FROM login_code_requests"))).scalars().all()
+    assert phones == ["+523398765432"]
+    # The phone can ask for a code again, and its code checks start over.
+    resp = await log_in(https_client, PHONE_A)
+    assert resp.status_code == 200, resp.text
+
+
+async def test_admin_unblock_needs_an_owner_phone(https_client):
+    await make_stall("pubC0001", "QRC", "caja-c", owner_token="owner-c")
+    assert (await https_client.post("/api/admin/stalls/pubC0001/login-codes/unblock", headers=ADMIN)).status_code == 409
+    assert (await https_client.post("/api/admin/stalls/nope/login-codes/unblock", headers=ADMIN)).status_code == 404
+
+
+def test_check_limiter_forgets_one_phone():
+    check_limiter.reset()
+    for _ in range(5):
+        assert check_limiter.allow("+525512345678")
+        assert check_limiter.allow("+523398765432")
+    assert not check_limiter.allow("+525512345678")
+    check_limiter.forget("+525512345678")
+    assert check_limiter.allow("+525512345678")
+    assert not check_limiter.allow("+523398765432")
