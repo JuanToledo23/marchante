@@ -10,7 +10,7 @@ import {
 } from "../src/lib/entrar";
 import { CodeStep, PhoneStep, StallPicker } from "../src/pages/EntrarPage";
 import { MovedScreen } from "../src/pages/OwnerPage";
-import { OwnerPhone } from "../src/pages/AdminPage";
+import { CODES_UNBLOCKED, OwnerPhone } from "../src/pages/AdminPage";
 import type { AdminStall } from "../src/lib/api";
 
 const noop = () => undefined;
@@ -106,6 +106,10 @@ describe("/entrar step 2: the code", () => {
       code: "Ese código no es. Revísalo e intenta otra vez.",
       expired: "El código ya venció. Pide uno nuevo.",
       tooMany: "Muchos intentos. Espera unos minutos e intenta otra vez.",
+      resendGap: "Acabamos de mandarte un código. Espera un minuto para pedir otro.",
+      phoneShort: "Pediste varios códigos seguidos. Espera 15 minutos e intenta otra vez.",
+      phoneDay: "Ya pediste muchos códigos hoy. Intenta mañana o toca Ayuda.",
+      ipHour: "Muchos intentos desde esta conexión. Espera una hora o toca Ayuda.",
       service: "No pudimos mandar el mensaje. Intenta otra vez en un momento.",
     });
     for (const error of [ENTRAR_ERRORS.code, ENTRAR_ERRORS.expired, ENTRAR_ERRORS.tooMany]) {
@@ -143,5 +147,15 @@ describe("/admin: cut off an owner's sessions", () => {
       text(renderToStaticMarkup(<OwnerPhone token="t" stall={s} onChanged={noop} onError={noop} />));
     expect(render(stall)).toContain("Cerrar sesión en todos sus celulares");
     expect(render({ ...stall, owner_phone: null })).not.toContain("Cerrar sesión en todos sus celulares");
+  });
+});
+
+describe("/admin: unblock an owner's login codes", () => {
+  it("offers \"Desbloquear códigos\" only when the stall has an owner phone", () => {
+    const stall = { public_id: "pubA0001", name: "Puesto", owner_phone: "5512345678", is_demo: false } as AdminStall;
+    const render = (s: AdminStall) => renderToStaticMarkup(<OwnerPhone token="t" stall={s} onChanged={noop} onError={noop} />);
+    expect(render(stall)).toMatch(/<button type="button" class="link-button">Desbloquear códigos<\/button>/);
+    expect(text(render({ ...stall, owner_phone: null }))).not.toContain("Desbloquear códigos");
+    expect(CODES_UNBLOCKED).toBe("Listo. Ya puede pedir un código.");
   });
 });

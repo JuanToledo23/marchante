@@ -11,6 +11,11 @@ export const ENTRAR_ERRORS = {
   code: "Ese código no es. Revísalo e intenta otra vez.",
   expired: "El código ya venció. Pide uno nuevo.",
   tooMany: "Muchos intentos. Espera unos minutos e intenta otra vez.",
+  // Asking for a code: one text per limit (ADR-54).
+  resendGap: "Acabamos de mandarte un código. Espera un minuto para pedir otro.",
+  phoneShort: "Pediste varios códigos seguidos. Espera 15 minutos e intenta otra vez.",
+  phoneDay: "Ya pediste muchos códigos hoy. Intenta mañana o toca Ayuda.",
+  ipHour: "Muchos intentos desde esta conexión. Espera una hora o toca Ayuda.",
   service: "No pudimos mandar el mensaje. Intenta otra vez en un momento.",
 } as const;
 

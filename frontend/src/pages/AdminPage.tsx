@@ -474,9 +474,11 @@ function RenewOwnerLink(props: {
  * the owner link stops opening the panel; "Quitar celular" makes it work again,
  * under a new link, and closes the owner's sessions. "Cerrar sesión en todos sus
  * celulares" is for a lost phone: the owner logs in again, the phone stays.
- * Never shown for the demo stall.
+ * "Desbloquear códigos" forgets the phone's code requests and checks (ADR-54),
+ * for an owner who hit a limit. Never shown for the demo stall.
  */
 export const SESSIONS_REVOKED = "Listo. Tendrá que entrar otra vez con su celular.";
+export const CODES_UNBLOCKED = "Listo. Ya puede pedir un código.";
 
 export function OwnerPhone(props: {
   token: string;
@@ -506,13 +508,13 @@ export function OwnerPhone(props: {
     }
   }
 
-  async function revokeSessions() {
+  async function act(action: () => Promise<unknown>, doneText: string) {
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      await api.revokeOwnerSessions(props.token, stall.public_id);
-      setDone(SESSIONS_REVOKED);
+      await action();
+      setDone(doneText);
     } catch (err) {
       setError(errorText(err));
       props.onError(err);
@@ -559,8 +561,23 @@ export function OwnerPhone(props: {
         </button>
       )}
       {stall.owner_phone && (
-        <button type="button" className="link-button" disabled={busy} onClick={() => void revokeSessions()}>
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy}
+          onClick={() => void act(() => api.revokeOwnerSessions(props.token, stall.public_id), SESSIONS_REVOKED)}
+        >
           Cerrar sesión en todos sus celulares
+        </button>
+      )}
+      {stall.owner_phone && (
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy}
+          onClick={() => void act(() => api.unblockLoginCodes(props.token, stall.public_id), CODES_UNBLOCKED)}
+        >
+          Desbloquear códigos
         </button>
       )}
       {done && (

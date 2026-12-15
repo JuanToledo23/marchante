@@ -223,6 +223,11 @@ export const api = {
       method: "POST",
       headers: { "X-Admin-Token": adminToken },
     }),
+  unblockLoginCodes: (adminToken: string, publicId: string) =>
+    request<{ deleted: number }>(`/api/admin/stalls/${encodeURIComponent(publicId)}/login-codes/unblock`, {
+      method: "POST",
+      headers: { "X-Admin-Token": adminToken },
+    }),
   createStall: (adminToken: string, name: string, accountHolderName: string) =>
     request<AdminStall>("/api/admin/stalls", {
       method: "POST",
