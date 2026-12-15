@@ -163,6 +163,27 @@ numbers together (ADR-47). At the cap `/entrar` answers "No pudimos mandar el
 mensaje…" (503) and the log shows "daily SMS cap … reached". It is not a
 secret; to change it, set it in `fly.toml` `[env]` (or with `fly secrets set`).
 
+Per-phone and per-address code limits (ADR-54), also not secrets, same way to
+change them:
+
+- `LOGIN_CODES_PER_PHONE_15MIN` (default 5): codes one phone may ask for in 15
+  minutes.
+- `LOGIN_CODES_PER_PHONE_DAY` (default 20): codes one phone may ask for in 24
+  hours.
+- `LOGIN_CODES_PER_IP_HOUR` (default 30): codes asked for from one address
+  (an IPv6 /64) in an hour, whatever the numbers.
+
+The 60-second gap between two codes and the 5 code checks per 15 minutes are
+fixed.
+
+**Owner locked out of codes:** in `/admin`, open that stall, and in the
+"Dueño" card press "Desbloquear códigos". "Listo. Ya puede pedir un código."
+means that phone's code requests and code checks are forgotten; the owner asks
+for a new code at `/entrar` right away. Those deleted requests no longer count
+toward `SMS_DAILY_CAP`. If the page instead said "Muchos intentos desde esta
+conexión…", the limit was the address, not the phone: unblocking the phone
+does not fully clear it; wait the hour or use another connection (mobile data).
+
 Until then every webhook is rejected with 401, which is the safe default.
 
 Check what is set (this shows names only, not values):

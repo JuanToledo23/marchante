@@ -1990,3 +1990,46 @@ things are taken: the "Marchante" wordmark and the green square with the M.
   stall's bank form now carries "Cambiar de puesto" when the owner has more
   than one stall. Only for owner sessions: an owner link (`/dueno/…`) has no
   owner to add a stall to. No backend change.
+
+## Q. Login code limits after real use
+
+- **ADR-54, looser per-phone and per-address code limits, one message per
+  limit, and an admin unblock.** The owner of the product was locked out of
+  `/entrar` after several logins in one day, and the page said "Espera unos
+  minutos" while the 24-hour limit was the one that applied. Changes, with no
+  new migration:
+  - *Limits.* "Mandarme el código" now allows 5 codes per phone per 15
+    minutes (was 3), 20 per phone per 24 hours (was 6) and 30 per address per
+    hour (was 10), read from settings: `LOGIN_CODES_PER_PHONE_15MIN`,
+    `LOGIN_CODES_PER_PHONE_DAY`, `LOGIN_CODES_PER_IP_HOUR`. Why: a merchant
+    who logs in on two phones, mistypes, or loses signal can easily ask for
+    six codes in a day, and a market or a family often shares one connection.
+    The windows, the 60-second gap between two codes for one phone, the 5
+    code checks per phone per 15 minutes, the advisory locks and the global
+    `SMS_DAILY_CAP` (ADR-47) are unchanged; that cap still bounds the total
+    SMS cost whatever these three values are. The cost of the looser limits:
+    one number can now cost up to 20 SMS a day instead of 6, and the accepted
+    risk (1) of ADR-41 (someone using up an owner's codes for the day) needs
+    20 requests instead of 6.
+  - *Messages.* Each code-request limit has its own text, so the page says
+    what is true: the gap "Acabamos de mandarte un código. Espera un minuto
+    para pedir otro.", 15 minutes "Pediste varios códigos seguidos. Espera 15
+    minutos e intenta otra vez.", the day "Ya pediste muchos códigos hoy.
+    Intenta mañana o toca Ayuda.", the address "Muchos intentos desde esta
+    conexión. Espera una hora o toca Ayuda." The limits are checked from the
+    longest wait to the shortest (phone per day, address per hour, phone per
+    15 minutes, then the gap), so when several apply the message names the
+    one that really decides when to try again. The code-check limit, and a
+    429 from Twilio itself (which does not say which of its limits applied),
+    keep "Muchos intentos. Espera unos minutos e intenta otra vez."
+  - *Unblock.* In `/admin`, in the stall's "Dueño" card, "Desbloquear
+    códigos" (only when the stall has an owner phone) calls `POST
+    /api/admin/stalls/{id}/login-codes/unblock`, behind the admin token like
+    every admin endpoint: it deletes every `login_code_requests` row of that
+    phone and forgets its code checks in memory (`CheckLimiter.forget`); 409
+    when the stall has no owner phone. The admin sees "Listo. Ya puede pedir
+    un código." Those rows were also the record of the sends counted by the
+    global daily cap, so unblocking gives those sends back to the cap: the
+    cap can let through up to that many extra codes in the next 24 hours.
+    Nothing else of the cap's history is touched; rows of other phones stay,
+    so the per-address count drops only by that phone's own requests.
