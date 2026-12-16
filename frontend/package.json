@@ -2,6 +2,8 @@
   "name": "marchante-frontend",
   "private": true,
   "version": "0.1.0",
+  "license": "UNLICENSED",
+  "author": "Juan Alberto Toledo Tello",
   "type": "module",
   "scripts": {
     "dev": "vite",
