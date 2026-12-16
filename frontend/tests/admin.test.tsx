@@ -29,9 +29,9 @@ const stall = (over: Partial<AdminStall>): AdminStall => ({
 
 describe("/admin list: search (SPEC 11)", () => {
   const stalls = [
-    stall({ public_id: "a", name: "Pollería Doña Mari", owner_phone: "5512345678" }),
+    stall({ public_id: "a", name: "Pollería Doña Mari", owner_phone: "5500000001" }),
     stall({ public_id: "b", name: "Tortillería La Güera" }),
-    stall({ public_id: "c", name: "Fonda La Esperanza", owner_phone: "5587654321" }),
+    stall({ public_id: "c", name: "Fonda La Esperanza", owner_phone: "5500000002" }),
   ];
   const names = (q: string) => filterStalls(stalls, q).map((s) => s.public_id);
 
@@ -44,13 +44,13 @@ describe("/admin list: search (SPEC 11)", () => {
   });
 
   it("filters by owner phone when only digits are typed", () => {
-    expect(names("5678")).toEqual(["a"]);
-    expect(names("55 876")).toEqual(["c"]);
+    expect(names("0001")).toEqual(["a"]);
+    expect(names("00 0002")).toEqual(["c"]);
     expect(names("55")).toEqual(["a", "c"]);
   });
 
   it("masks the phone to its last 4 digits and names the status", () => {
-    expect(maskPhone("5512345678")).toBe("•••• 5678");
+    expect(maskPhone("5500000001")).toBe("•••• 0001");
     expect(maskPhone(null)).toBeNull();
     expect(stallChip(stall({ bank_status: "active" })).label).toBe("Puede cobrar");
     expect(stallChip(stall({ bank_status: "legacy" })).label).toBe("Puede cobrar");
@@ -87,11 +87,11 @@ describe("/admin detail: only the actions that apply (SPEC 11)", () => {
   });
 
   it("with an owner phone: no owner link to open or renew; the phone can be removed or logged out", () => {
-    const words = text(detail(stall({ owner_phone: "5512345678", bank_status: "active", bank_name: "BBVA", clabe_last4: "2107" })));
+    const words = text(detail(stall({ owner_phone: "5500000001", bank_status: "active", bank_name: "BBVA", clabe_last4: "2107" })));
     expect(words).toContain("Página del QR");
     expect(words).not.toContain("Panel del dueño");
     expect(words).not.toContain("Renovar enlace del dueño");
-    expect(words).toContain("5512345678");
+    expect(words).toContain("5500000001");
     expect(words).toContain("Quitar celular");
     expect(words).toContain("Cerrar sesión en todos sus celulares");
     expect(words).toContain("BBVA · termina en 2107");
@@ -100,7 +100,7 @@ describe("/admin detail: only the actions that apply (SPEC 11)", () => {
 
   it("a stall that cannot charge: nothing to open, and pey's message under Cuenta", () => {
     const html = detail(
-      stall({ bank_status: "error", has_qr: false, owner_phone: "5512345678", bank_error_message: "Cuenta no válida para CoDi" }),
+      stall({ bank_status: "error", has_qr: false, owner_phone: "5500000001", bank_error_message: "Cuenta no válida para CoDi" }),
     );
     const words = text(html);
     expect(words).not.toContain("Abrir");

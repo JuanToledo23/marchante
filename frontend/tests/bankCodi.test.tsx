@@ -7,9 +7,9 @@ import { BankForm, CodiBanks, type BankFormValues } from "../src/pages/SetupScre
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-// Synthetic CLABEs with a valid check digit. Not real accounts.
-const BANORTE_CLABE = "072180012345678907"; // 072: in Banxico's CoDi table
-const REVOLUT_CLABE = "170180012345678906"; // 170: not in it
+// Synthetic CLABEs: a real bank prefix, zeros and a valid check digit.
+const BANORTE_CLABE = "072000000000000009"; // 072: in Banxico's CoDi table
+const REVOLUT_CLABE = "170000000000000008"; // 170: not in it
 const BANKS: BankTable = {
   "072": { name: "Banorte", codi: true },
   "012": { name: "BBVA", codi: true },

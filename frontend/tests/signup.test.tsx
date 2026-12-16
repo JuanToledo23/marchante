@@ -15,8 +15,8 @@ import {
 
 const noop = () => undefined;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-// Synthetic CLABEs with a valid check digit (Banorte prefix). Not real accounts.
-const CLABE = "072180012345678907";
+// Synthetic CLABE: the Banorte prefix, zeros and a valid check digit.
+const CLABE = "072000000000000009";
 const BANKS = { "072": "Banorte", "012": "BBVA" };
 
 const form = (values: Partial<BankFormValues> = {}, error: string | null = null) =>

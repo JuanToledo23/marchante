@@ -22,13 +22,13 @@ BASE_URL = "http://marchante.test"
 ORIGIN = {"Origin": BASE_URL}
 ADMIN = {"X-Admin-Token": "test-admin-token"}
 CODE = "123456"
-PHONE_A = "5512345678"
-PHONE_B = "3398765432"
-# Synthetic, valid check digits (Banorte and BBVA prefixes). Not real accounts.
-CLABE = "072180012345678907"
-CLABE_2 = "012180098765432105"
+PHONE_A = "5500000001"
+PHONE_B = "5500000002"
+# Synthetic: a real bank prefix (Banorte, BBVA), zeros and a valid check digit.
+CLABE = "072000000000000009"
+CLABE_2 = "012000000000000001"
 PEY = "https://pey.test"
-ACCOUNT_ID = "01JBAVWE4NS5TGXHWGMX3KH23Q"
+ACCOUNT_ID = "TEST-BANK-ACCOUNT-0001"
 
 
 @pytest.fixture(autouse=True)
@@ -172,7 +172,7 @@ async def test_stall_limits(owner_a):
 async def test_submit_bank_account_stores_last4_only(owner_a):
     public_id = (await create(owner_a)).json()["public_id"]
     route = mock_register("PENDING")
-    resp = await submit(owner_a, public_id, clabe="0721 8001 2345 6789 07")
+    resp = await submit(owner_a, public_id, clabe="0720 0000 0000 0000 09")
     assert resp.status_code == 200, resp.text
     assert route.call_count == 1
     sent = json.loads(route.calls[0].request.content)
@@ -180,12 +180,12 @@ async def test_submit_bank_account_stores_last4_only(owner_a):
     assert resp.json()["bank"] == {
         "status": "pending",
         "holder_name": "Guadalupe Pérez Ruiz",
-        "clabe_last4": "8907",
+        "clabe_last4": "0009",
         "bank_name": "Banorte",
     }
     row = await stall_row(public_id)
     assert row["pey_bank_account_id"] == ACCOUNT_ID
-    assert row["clabe_last4"] == "8907" and row["bank_name"] == "Banorte"
+    assert row["clabe_last4"] == "0009" and row["bank_name"] == "Banorte"
     assert row["bank_consent_at"] is not None and row["bank_consent_version"] == signup.CONSENT_VERSION
     # The full CLABE is nowhere: not in the row, not in any answer.
     async with get_engine().connect() as conn:
@@ -280,7 +280,7 @@ async def test_error_allows_a_new_submission_and_the_limit_holds(owner_a):
     register = mock_register("PENDING", "01OTHERACCOUNT")
     second = await submit(owner_a, public_id, clabe=CLABE_2)
     assert second.status_code == 200, second.text
-    assert second.json()["bank"]["clabe_last4"] == "2105" and second.json()["bank"]["bank_name"] == "BBVA"
+    assert second.json()["bank"]["clabe_last4"] == "0001" and second.json()["bank"]["bank_name"] == "BBVA"
     # In review again: no third submission now.
     assert (await submit(owner_a, public_id)).status_code == 409
     # Three per stall per day (the first one counted too).

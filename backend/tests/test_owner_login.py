@@ -33,8 +33,8 @@ BASE_URL = "http://marchante.test"
 ORIGIN = {"Origin": BASE_URL}
 ADMIN = {"X-Admin-Token": "test-admin-token"}
 CODE = "123456"
-PHONE_A = "5512345678"
-PHONE_B = "3398765432"
+PHONE_A = "5500000001"
+PHONE_B = "5500000002"
 
 
 @pytest.fixture(autouse=True)
@@ -85,21 +85,21 @@ async def backdate_requests(seconds: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["5512345678", "55 1234 5678", "55-1234-5678", "+52 55 1234 5678", "525512345678", "+525512345678"]
+    "raw", ["5500000001", "55 0000 0001", "55-0000-0001", "+52 55 0000 0001", "525500000001", "+525500000001"]
 )
 def test_valid_phone_forms(raw):
-    assert normalize_mx_phone(raw) == "+525512345678"
+    assert normalize_mx_phone(raw) == "+525500000001"
 
 
 @pytest.mark.parametrize(
-    "raw", ["", "551234567", "55123456789", "+1 5512345678", "52551234567", "55l2345678", "+52 55 1234 567", "١٢٣٤٥٦٧٨٩٠"]
+    "raw", ["", "550000000", "55000000011", "+1 5500000001", "52550000000", "55l0000001", "+52 55 0000 000", "١٢٣٤٥٦٧٨٩٠"]
 )
 def test_invalid_phone_forms(raw):
     assert normalize_mx_phone(raw) is None
 
 
 def test_mask_keeps_only_last_four():
-    assert mask("+525512345678") == "***5678"
+    assert mask("+525500000001") == "***0001"
 
 
 async def test_invalid_number_is_rejected(https_client):
@@ -123,12 +123,12 @@ async def test_unknown_phone_gets_a_code_and_a_new_owner_on_verify(https_client,
     monkeypatch.setattr(verifier_module, "get_verifier", lambda: Spy(CODE))
     resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ORIGIN)
     assert resp.status_code == 200, resp.text
-    assert calls == ["+525512345678"]
+    assert calls == ["+525500000001"]
     assert await count("owners") == 0
     resp = await https_client.post("/api/entrar/verificar", json={"phone": PHONE_A, "code": CODE}, headers=ORIGIN)
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"stalls": []}
-    assert await count("owners", "phone_e164 = '+525512345678'") == 1
+    assert await count("owners", "phone_e164 = '+525500000001'") == 1
     assert (await https_client.get("/api/entrar/sesion")).json() == {"stalls": []}
     # A second login finds the same owner.
     check_limiter.reset()
@@ -228,7 +228,7 @@ async def test_thirty_per_address_per_hour_says_this_connection(https_client):
     await two_owned_stalls(https_client)
     ip = {**ORIGIN, "Fly-Client-IP": "203.0.113.9"}
     for n in range(30):
-        resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=ip)
+        resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000009{n:02d}"}, headers=ip)
         assert resp.status_code == 200  # open signup: every number gets a code and counts
     resp = await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=ip)
     assert resp.status_code == 429
@@ -253,7 +253,7 @@ async def test_correct_code_creates_session_and_cookie(https_client):
     assert len(token) >= 43  # 32 random bytes
     async with get_engine().connect() as conn:
         row = (await conn.execute(text("SELECT token_hash, expires_at - created_at AS life FROM owner_sessions"))).one()
-        last_login = (await conn.execute(text("SELECT last_login_at FROM owners WHERE phone_e164 = '+525512345678'"))).scalar()
+        last_login = (await conn.execute(text("SELECT last_login_at FROM owners WHERE phone_e164 = '+525500000001'"))).scalar()
     assert row.token_hash != token and len(row.token_hash) == 64
     assert row.life == timedelta(days=90)
     assert last_login is not None
@@ -358,7 +358,7 @@ async def test_linked_stall_token_returns_no_data_and_unlinked_still_works(https
 async def test_admin_link_and_unlink(https_client):
     await make_stall("pubA0001", "QRA", "caja-a", owner_token="owner-a")
     await make_stall("pubB0001", "QRB", "caja-b", owner_token="owner-b")
-    linked = await link(https_client, "pubA0001", "55 1234-5678")
+    linked = await link(https_client, "pubA0001", "55 0000-0001")
     assert linked.status_code == 200
     assert linked.json()["owner_phone"] == PHONE_A
     # The same phone on a second stall reuses its owner.
@@ -403,14 +403,14 @@ async def test_twilio_calls_match_verify_v2():
     start = respx.post(f"{base}/Verifications").mock(return_value=httpx.Response(201, json={"status": "pending"}))
     check = respx.post(f"{base}/VerificationCheck").mock(return_value=httpx.Response(200, json={"status": "approved"}))
     twilio = verifier_module.TwilioVerifier("AC123", "secret", "VA123")
-    await twilio.start("+525512345678")
-    assert await twilio.check("+525512345678", CODE) is verifier_module.CheckResult.APPROVED
+    await twilio.start("+525500000001")
+    assert await twilio.check("+525500000001", CODE) is verifier_module.CheckResult.APPROVED
     sent = start.calls[0].request
     assert sent.headers["authorization"].startswith("Basic ")
-    assert sent.content.decode() == "To=%2B525512345678&Channel=sms&Locale=es"
-    assert check.calls[0].request.content.decode() == "To=%2B525512345678&Code=123456"
+    assert sent.content.decode() == "To=%2B525500000001&Channel=sms&Locale=es"
+    assert check.calls[0].request.content.decode() == "To=%2B525500000001&Code=123456"
     check.mock(return_value=httpx.Response(404, json={"code": 20404}))
-    assert await twilio.check("+525512345678", CODE) is verifier_module.CheckResult.EXPIRED
+    assert await twilio.check("+525500000001", CODE) is verifier_module.CheckResult.EXPIRED
 
 
 async def test_login_and_session_pages_are_private(https_client):
@@ -500,7 +500,7 @@ async def test_old_requests_are_deleted_on_request_code(https_client):
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_B}, headers=ORIGIN)).status_code == 200
     async with get_engine().connect() as conn:
         phones = (await conn.execute(text("SELECT phone_e164 FROM login_code_requests"))).scalars().all()
-    assert phones == ["+523398765432"]
+    assert phones == ["+525500000002"]
 
 
 @pytest.mark.parametrize("raw", ["not-an-ip", "1.2.3.4, 5.6.7.8", "x" * 200])
@@ -549,7 +549,7 @@ async def test_daily_sms_cap_stops_calling_the_provider(https_client, monkeypatc
 async def test_two_ipv6_in_one_64_share_the_address_limit(https_client):
     for n in range(30):
         headers = {**ORIGIN, "Fly-Client-IP": f"2001:db8:1:2::{n + 1:x}"}
-        resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000000{n:02d}"}, headers=headers)
+        resp = await https_client.post("/api/entrar/codigo", json={"phone": f"55000009{n:02d}"}, headers=headers)
         assert resp.status_code == 200
     same_64 = {**ORIGIN, "Fly-Client-IP": "2001:db8:1:2:dead:beef:0:1"}
     assert (await https_client.post("/api/entrar/codigo", json={"phone": PHONE_A}, headers=same_64)).status_code == 429
@@ -581,7 +581,7 @@ async def test_admin_unblocks_one_owner_phone(https_client):
     # Only that phone's rows; the other owner's stays.
     async with get_engine().connect() as conn:
         phones = (await conn.execute(text("SELECT phone_e164 FROM login_code_requests"))).scalars().all()
-    assert phones == ["+523398765432"]
+    assert phones == ["+525500000002"]
     # The phone can ask for a code again, and its code checks start over.
     resp = await log_in(https_client, PHONE_A)
     assert resp.status_code == 200, resp.text
@@ -596,9 +596,9 @@ async def test_admin_unblock_needs_an_owner_phone(https_client):
 def test_check_limiter_forgets_one_phone():
     check_limiter.reset()
     for _ in range(5):
-        assert check_limiter.allow("+525512345678")
-        assert check_limiter.allow("+523398765432")
-    assert not check_limiter.allow("+525512345678")
-    check_limiter.forget("+525512345678")
-    assert check_limiter.allow("+525512345678")
-    assert not check_limiter.allow("+523398765432")
+        assert check_limiter.allow("+525500000001")
+        assert check_limiter.allow("+525500000002")
+    assert not check_limiter.allow("+525500000001")
+    check_limiter.forget("+525500000001")
+    assert check_limiter.allow("+525500000001")
+    assert not check_limiter.allow("+525500000002")

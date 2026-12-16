@@ -39,13 +39,13 @@ from tests.test_signup import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-# Synthetic CLABEs with valid check digits (not real accounts).
+# Synthetic CLABEs: a real bank prefix, repeated digits and a valid check digit.
 # 170 is Revolut, which is not in Banxico's CoDi table.
-CLABE_REVOLUT = "170180012345678906"
+CLABE_REVOLUT = "170000000000000008"
 # Banorte (072), a CoDi participant.
-CLABE_BANORTE = "072180076543210983"
+CLABE_BANORTE = "072111111111111115"
 # Revolut prefix with a wrong check digit (only for the pure function).
-CLABE_BAD_DIGIT = "170180012345678907"
+CLABE_BAD_DIGIT = "170000000000000009"
 
 REVOLUT_NO_CODI = ERR_REFUSED_NO_CODI.format(bank="Revolut")
 
