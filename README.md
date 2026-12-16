@@ -1,5 +1,12 @@
 # Marchante
 
+*Marchante makes a market stall's phone announce out loud every payment it
+receives. Customers scan the stall's fixed QR code with their bank app and pay
+through CoDi, Banco de México's instant payment scheme. Marchante creates those
+QR codes and registers each merchant's bank account through the pey API, and
+learns about each payment from pey's signed webhook, with a periodic check
+against pey's transaction list as a fallback.*
+
 Marchante hace que el celular de un puesto de mercado **diga en voz alta cada
 pago que recibe con su código de Marchante**. El cliente escanea un código QR fijo con la app de su
 banco, escribe el monto y aprueba; segundos después, el celular del puesto
@@ -38,36 +45,102 @@ pilón.». El cliente no hace nada: ni registro, ni teléfono, ni app.
   que abre aunque no haya internet y dice «Sin conexión».
 - **Etapa 7** (`SPEC_07_identidad.md`): la identidad visual, «rótulo de
   mercado», en todas las pantallas, sin cambiar cómo funciona nada.
+- **Etapa 8** (`SPEC_08_marchante_lo_que_te_quedas.md`): «Lo que te
+  quedas», en Ventas, un cálculo aproximado de lo que el dueño habría pagado
+  de comisión con una terminal de tarjetas por lo cobrado en el periodo.
 - **Etapa 9** (`SPEC_09_marchante_entrar_con_celular.md`): el dueño entra a
   su puesto con su número de celular y un código por SMS, en lugar del enlace
   secreto. Las Cajas siguen con su enlace.
+- **Etapa 10** (`SPEC_10_marchante_registro_y_cuenta.md`): un comerciante se
+  registra solo (celular y código por SMS, nombre del puesto y la cuenta
+  bancaria que recibe el dinero), espera la activación y empieza a cobrar; el
+  dinero llega directo a su cuenta.
+- **Etapa 11** (`SPEC_11_marchante_navegacion.md`): un repaso de la
+  navegación y el orden de las pantallas (todo dentro de tarjetas, una barra
+  de menú visible para el dueño y `/admin` en lista, detalle y formulario),
+  sin funciones nuevas.
 - **Etapa 12** (`SPEC_12_marchante_cobro_con_monto_guias_segundo_puesto.md`):
   **Cobrar con monto** desde la Caja (un QR por el total exacto, en la
   pantalla), guías con dibujos para encontrar la CLABE y para pagar, y
   **Agregar otro puesto**.
+
+Los archivos `SPEC_*.md` son las especificaciones, etapa por etapa, a partir
+de las cuales se construyó el proyecto; están en inglés y escritas como
+instrucciones de trabajo. [`DECISIONS.md`](DECISIONS.md) es el registro de
+decisiones: lo que cada especificación dejó abierto, las diferencias con la
+documentación de pey y un índice de todas las decisiones numeradas (ADR-1 a
+ADR-54).
+
+**Video de demostración:** <https://youtu.be/lKZ5LLArs-M>
 
 **Demo en vivo:** <https://marchante.fly.dev>. Cuando está configurado el
 puesto de demostración, la página principal muestra la sección «Pruébalo»: la
 Caja y el código de ese puesto, que cobran de verdad con la cuenta bancaria de
 pruebas de pey y cobros de un centavo (lo que pagas no se devuelve).
 
+## Así se ve
+
+Capturas de la app con datos de prueba (puesto, montos y titular inventados).
+
+| | | |
+|---|---|---|
+| ![Página principal de Marchante: el letrero, «Cada pago con el código de tu puesto, tu celular te lo dice en voz alta» y un ejemplo de la Caja](docs/img/inicio.png) | ![Caja de un puesto con el último pago de $187.00 de BBVA, el conteo del pilón «1 de 5» y la lista de pagos de hoy](docs/img/caja-pago.png) | ![Caja con un pago de $10.00, cinco círculos llenos y la franja amarilla «¡Le toca su pilón!»](docs/img/caja-pilon.png) |
+| La página principal. | La Caja: el último pago en grande y los pagos del día. | La quinta compra de un cliente: le toca su pilón. |
+| ![Caja mostrando un código QR por «Cobro de $85.00» que vence en 9:59, con el botón Cancelar](docs/img/caja-cobro-con-monto.png) | ![Ventas del dueño en el periodo Hoy: recibiste $4,300 en 17 pagos, comparado con ayer a esta hora](docs/img/dueno-ventas.png) | ![Cartel para imprimir: letrero de Marchante, nombre del puesto, «Paga aquí con CoDi», el QR, tres pasos con dibujos y «Cada 5 compras, tu pilón»](docs/img/cartel.png) |
+| Cobrar con monto: un QR por el total exacto. | Ventas del dueño. | El cartel para imprimir. |
+
 ## Cobros reales con la API de pey
 
 Marchante usa la API de [pey](https://docs.pey.mx) para cobrar con **CoDi**,
-el esquema de pagos instantáneos de Banco de México:
+el esquema de pagos instantáneos de Banco de México. pey no tiene ambiente de
+pruebas: cada QR y cada cuenta que se registran son reales. Todas las llamadas
+salen del backend (`backend/app/pey_client.py`), a `PEY_API_BASE` con
+`Authorization: Bearer PEY_API_KEY`; el navegador nunca habla con pey.
 
-- Al crear un puesto, el backend llama a `POST /codi/qr` de pey y obtiene **un
-  QR reutilizable, sin monto fijo y sin vencimiento**. pey no tiene ambiente de
-  pruebas: cada QR que se crea es real.
-- Cuando alguien paga ese QR, pey envía un **webhook firmado**
-  (`codi.qr.payment_received`). Es la vía principal y la más rápida.
+- **La cuenta que recibe el dinero.** Un comerciante que se registra solo da
+  su CLABE y el backend la registra con `POST /bank-account`. Su estado
+  (`codiStatus`: `PENDING`, `PROCESSING`, `ACTIVE` o `ERROR`) se consulta con
+  `GET /bank-account/{id}`.
+- **El QR fijo del puesto.** Cuando esa cuenta está activa, el backend llama a
+  `POST /codi/qr` con su `bankAccountId` y obtiene **un QR reutilizable, sin
+  monto fijo y sin vencimiento**: el dinero va directo a la cuenta del
+  comerciante. Los puestos que crea el administrador en `/admin` y los que
+  existían antes de la etapa 10 son *legacy*: su QR se crea sin
+  `bankAccountId` y cobra con la cuenta ligada a la llave de API de pey
+  (ADR-45).
+- **El QR con monto** (etapa 12). **Cobrar con monto** en la Caja llama a
+  `POST /codi/qr` con el monto exacto y un vencimiento, para la misma cuenta
+  que el QR fijo del puesto (ADR-50).
+- **Webhooks firmados.** pey avisa en `POST /webhooks/pey`. El backend
+  verifica la firma (Standard Webhooks, con `PEY_WEBHOOK_SECRET`) antes de
+  leer nada y rechaza lo demás. Escucha dos eventos:
+  `codi.qr.payment_received` (alguien pagó un QR; la vía principal y más
+  rápida) y `bank.account.updated` (una cuenta se activó; el backend no le
+  cree al contenido y vuelve a preguntar con `GET /bank-account/{id}`, ADR-46).
 - **Recuperación de pagos.** Si un webhook se pierde (un reinicio, un
   despliegue, la red), cada 5 minutos el servidor consulta a pey los pagos de
-  cada QR (`GET /transaction/codi/qr/{id}`, con nuestra llave de API) y guarda
-  los que falten, por el mismo camino que el webhook. Un pago que llega por
-  las dos vías se guarda y se anuncia una sola vez.
+  cada QR, el fijo y los de cobros con monto (`GET /transaction/codi/qr/{id}`),
+  y guarda los que falten, por el mismo camino que el webhook. Un pago que
+  llega por las dos vías se guarda y se anuncia una sola vez. En la misma
+  pasada revisa las cuentas que siguen en revisión.
 - No hay botón, ruta ni opción que invente un pago o un pilón en la app
   desplegada: todo pago viene de pey.
+
+### Dónde se usa la API de pey
+
+| Uso | Llamada | Definición | Quién la llama |
+|---|---|---|---|
+| Crear QR CoDi (fijo, o con monto y vencimiento) | `POST /codi/qr` | [`backend/app/pey_client.py:33-83`](backend/app/pey_client.py#L33-L83) (`create_codi_qr`; `bankAccountId` en [`:56-57`](backend/app/pey_client.py#L56-L57)) | [`backend/app/admin.py:165-191`](backend/app/admin.py#L165-L191) (`create_stall_qr`, que decide la cuenta con `qr_bank_account_id`, [`:149-162`](backend/app/admin.py#L149-L162)), usado en [`admin.py:217`](backend/app/admin.py#L217) (alta desde `/admin`), [`signup.py:282`](backend/app/signup.py#L282) (al activarse la cuenta) y [`amount_charges.py:129`](backend/app/amount_charges.py#L129) (cobro con monto, ruta en [`:85-86`](backend/app/amount_charges.py#L85-L86)) |
+| Consultar pagos de un QR (recuperación) | `GET /transaction/codi/qr/{id}` | [`backend/app/pey_client.py:96-124`](backend/app/pey_client.py#L96-L124) (`list_qr_transactions`), cliente en [`:127-135`](backend/app/pey_client.py#L127-L135) | [`backend/app/reconcile.py:147`](backend/app/reconcile.py#L147) y [`:263`](backend/app/reconcile.py#L263) |
+| Registrar cuenta bancaria (CLABE) | `POST /bank-account` | [`backend/app/pey_client.py:221-247`](backend/app/pey_client.py#L221-L247) (`register_bank_account`) | [`backend/app/signup.py:479`](backend/app/signup.py#L479) |
+| Estado de la cuenta bancaria | `GET /bank-account/{id}` | [`backend/app/pey_client.py:250-271`](backend/app/pey_client.py#L250-L271) (`get_bank_account`) | [`backend/app/signup.py:314`](backend/app/signup.py#L314) (desde el webhook, la recuperación y la página del puesto) |
+| Webhook (ruta) | `POST /webhooks/pey` | [`backend/app/webhooks.py:68-69`](backend/app/webhooks.py#L68-L69) (`pey_webhook`) | pey |
+| Verificación de firma (Standard Webhooks, `PEY_WEBHOOK_SECRET`) | — | [`backend/app/webhooks.py:56-65`](backend/app/webhooks.py#L56-L65) (`_verify`) | — |
+| Evento de pago `codi.qr.payment_received` | — | constante [`backend/app/webhooks.py:30`](backend/app/webhooks.py#L30), proceso [`:164`](backend/app/webhooks.py#L164) (`_process`) | — |
+| Evento de cuenta `bank.account.updated` | — | constante [`backend/app/webhooks.py:33`](backend/app/webhooks.py#L33), detección [`:113`](backend/app/webhooks.py#L113), proceso [`:126`](backend/app/webhooks.py#L126) (`_process_bank_account`, vuelve a consultar a pey) | — |
+| Diagnóstico manual (solo lectura) | `GET /transaction/{id}`, `GET /transaction/codi/qr/{id}` | [`scripts/investigate_pey.py:54-58`](scripts/investigate_pey.py#L54-L58), [`:139-155`](scripts/investigate_pey.py#L139-L155) | se ejecuta a mano |
+| Webhook simulado local (solo `localhost`) | — | [`scripts/send_test_webhook.py:85`](scripts/send_test_webhook.py#L85) | desarrollo |
+| Sustituto de pey para pruebas y desarrollo local | `POST /codi/qr`, `GET /transaction/codi/qr/{id}` | [`frontend/e2e/pey-stub.mjs`](frontend/e2e/pey-stub.mjs) | [`frontend/playwright.config.ts`](frontend/playwright.config.ts); ver «Correr en local» |
 
 ## Cómo funciona el ciclo de pago
 
@@ -480,7 +553,9 @@ uv run --with pillow python scripts/build_brand_assets.py
 
 ## Correr en local
 
-Necesitas Docker, [uv](https://docs.astral.sh/uv/) y Node 24.
+Necesitas Docker, [uv](https://docs.astral.sh/uv/) y Node 24. El backend
+exige **Python 3.12** (`backend/pyproject.toml`); si no lo tienes, `uv` lo
+descarga solo.
 
 ```bash
 cp .env.example .env    # llena los valores; cada uno está explicado en el archivo
@@ -492,10 +567,60 @@ Abre `http://localhost:5174/admin`. Si el puerto 5174 está ocupado, Vite usa
 el siguiente libre; todo sigue funcionando porque el navegador solo habla con
 Vite y Vite reenvía `/api` y `/webhooks` al backend.
 
-Crear un puesto en local llama a la API real de pey con tu `PEY_API_KEY`.
-Para probar la Caja sin pagar, existe un script **solo de desarrollo** que
-firma un webhook simulado con tu secreto local y se niega a enviarlo a
-cualquier host que no sea `localhost`:
+**Variables necesarias en local** (en `.env`; las demás pueden quedar como
+vienen):
+
+| Variable | Para qué | Sin ella |
+|---|---|---|
+| `ADMIN_TOKEN` | El token que pide `/admin` (`openssl rand -hex 24`). | `/admin` queda cerrado para todos y no se pueden crear puestos desde ahí. |
+| `PAYER_FINGERPRINT_PEPPER` | El secreto de la huella de quien paga (`openssl rand -hex 32`). | El primer pago falla con un error y no se guarda. |
+| `PEY_WEBHOOK_SECRET` | El secreto que firma los webhooks; en local, cualquiera con formato `whsec_…` (`echo "whsec_$(openssl rand -base64 32)"`). | Todo webhook se rechaza, también el simulado. |
+| `LOGIN_FAKE_CODE` | Un código fijo de 6 números para `/entrar`, sin Twilio (por ejemplo `123456`). | Sin Twilio, `/entrar` no puede mandar códigos y no se puede entrar con celular. |
+
+Además, crear un puesto necesita `PEY_API_KEY` y `PEY_API_BASE`: con una
+cuenta de pey, la llave real (cada QR que se crea es real); sin cuenta de pey,
+el sustituto local de abajo.
+
+### Sin cuenta de pey: el sustituto local
+
+Las pruebas extremo a extremo usan `frontend/e2e/pey-stub.mjs`, un servidor
+que responde como pey sin llamarlo. También sirve para desarrollar: crea QR
+de prueba (no cobran) y lista transacciones, así que con él se puede crear un
+puesto en `/admin`, abrir su Caja y ver llegar un pago simulado.
+
+1. En `.env`:
+
+   ```bash
+   PEY_API_KEY=e2e-pey-api-key
+   PEY_API_BASE=http://127.0.0.1:8766
+   ```
+
+   y `ADMIN_TOKEN`, `PAYER_FINGERPRINT_PEPPER` y `PEY_WEBHOOK_SECRET` como
+   dice la tabla.
+2. En una terminal, el sustituto (puerto 8766): `node frontend/e2e/pey-stub.mjs`.
+3. En otra, `make dev`.
+4. Abre `http://localhost:5174/admin`, escribe tu `ADMIN_TOKEN` y crea un
+   puesto. Abre su enlace de Caja y toca **Activar sonido**.
+5. Manda un pago simulado con el id del puesto (el que va después de `/qr/` en
+   su enlace del QR):
+
+   ```bash
+   uv run --project backend python scripts/send_test_webhook.py --stall <public_id> --amount 187
+   ```
+
+   La Caja suena y dice «Recibiste ciento ochenta y siete pesos, de BBVA…».
+
+El sustituto no tiene `POST /bank-account` ni `GET /bank-account/{id}`: el
+registro de un comerciante con su CLABE (etapa 10) sí necesita una cuenta de
+pey. Los puestos de `/admin` son *legacy* y no lo usan, y **Cobrar con monto**
+también funciona con el sustituto. Lo que guarda vive en memoria: al
+reiniciarlo, los QR que creó se olvidan.
+
+### Webhook simulado
+
+Para probar la Caja sin pagar, con pey real o con el sustituto, existe un
+script **solo de desarrollo** que firma un webhook simulado con tu secreto
+local y se niega a enviarlo a cualquier host que no sea `localhost`:
 
 ```bash
 uv run --project backend python scripts/send_test_webhook.py --stall <public_id> --amount 187.50
@@ -601,7 +726,7 @@ celular sin desplazarse) y los PDF de impresión del QR y del cartel quedan en
 `RUNBOOK_first_real_payment.md`, los pasos para hacer y escuchar el primer
 pago real de $0.01; y `RUNBOOK_pilon_real_test.md`, los pasos para probar el
 pilón con pagos reales. Las decisiones que la especificación dejó abiertas están
-en `DECISIONS.md`.
+en [`DECISIONS.md`](DECISIONS.md), con un índice de todas al principio.
 
 ## Límites conocidos
 
@@ -652,10 +777,11 @@ en `DECISIONS.md`.
   puesto use Marchante y se borran cuando quien pagó lo pide.
 - Si el dueño cambia la regla del pilón, los carteles ya impresos dicen la
   regla anterior: hay que imprimir el cartel otra vez.
-- **Todos los QR se crean para la cuenta ligada a la llave de API de pey**
-  (hoy, la cuenta de pruebas de pey). Ligar cada puesto a su propia cuenta
-  bancaria espera la respuesta de pey sobre un integrador con varios
-  comercios.
+- **Los puestos *legacy* cobran con la cuenta de la llave de API de pey.**
+  Cada puesto que se registra solo cobra con su propia cuenta
+  (`bankAccountId`), pero los que crea el administrador en `/admin` (entre
+  ellos el de demostración) y los que existían antes de la etapa 10 no tienen
+  cuenta propia: su QR cobra con la cuenta ligada a la llave de API (ADR-45).
 - La Caja del puesto de demostración es pública a propósito (la enlaza la
   página principal): cualquiera puede verla y escuchar sus pagos. Debe ser un
   puesto creado solo para la demostración.
@@ -726,3 +852,17 @@ No se usa ningún script, analítica ni rastreador de terceros en las páginas,
 y ninguna página pide nada a otro sitio: la fuente y las imágenes se sirven
 desde Marchante.
 
+## Autor
+
+Juan Alberto Toledo Tello concibió, diseñó y dirigió el proyecto.
+
+- Correo: johntoledot@gmail.com
+- WhatsApp: +52 777 493 9562
+
+## Licencia
+
+Copyright (c) 2026 Juan Alberto Toledo Tello. Todos los derechos reservados.
+El código se publica solo para evaluarlo y leerlo; no se concede permiso para
+usarlo, copiarlo, modificarlo ni distribuirlo sin autorización escrita del
+autor. Ver [`LICENSE`](LICENSE). Los avisos de arriba sobre la fuente, la voz,
+los sonidos y la imagen de la marca siguen valiendo para esos archivos.
