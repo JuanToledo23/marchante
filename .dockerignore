@@ -13,3 +13,7 @@ audio_preview
 HANDOFF_*
 *.md
 !README.md
+ui_review
+**/ui_review
+.DS_Store
+**/.DS_Store

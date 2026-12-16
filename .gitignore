@@ -31,3 +31,7 @@ frontend/e2e-artifacts/
 
 # SPEC 11 screen captures (before/after), never committed
 ui_review/
+
+# Logs and coverage reports
+*.log
+coverage/
