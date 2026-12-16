@@ -1,8 +1,75 @@
-# DECISIONS — Stage 1 (Marchante core)
+# DECISIONS — Stages 1 to 12 (Marchante)
 
-Choices made where SPEC 01 was silent or ambiguous, and every difference found
-between SPEC 01 section 6 and pey's published documentation. ADR-1 to ADR-9 are
-in the spec and are not repeated here.
+Choices made where the stage specs (`SPEC_01` to `SPEC_12`) were silent or
+ambiguous, and every difference found between them and pey's published
+documentation, from stage 1 (sections A to D) to stage 12 (section P) and the
+later login fixes (section Q). Stage 11 has no section of its own: its one
+decision, ADR-49, is in section O. ADR-1 to ADR-9 are in SPEC 01 and are not
+repeated here.
+
+## ADR index
+
+Every numbered decision (ADR-1 to ADR-54), with no gaps and no duplicate
+numbers. ADR-1 to ADR-19 were written in the stage specs; ADR-10 to ADR-19 are
+also restated, with implementation detail, in this file. ADR-20 onwards live
+only here. The section letter points to the part of this file that holds it.
+
+| ADR | Decision | Where |
+|---|---|---|
+| ADR-1 | Stack | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-2 | One fixed open-amount QR per stall | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-3 | The signed webhook is the only source of payments | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-4 | SSE over WebSocket | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-5 | Browser `speechSynthesis` for the voice | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-6 | No transaction re-read before announcing | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-7 | HMAC fingerprint instead of CLABE | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-8 | In-process broadcaster and a single machine | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-9 | Money as integer centavos | [`SPEC_01_marchante_core.md`](SPEC_01_marchante_core.md) |
+| ADR-10 | Reconciliation as a safety net | [`SPEC_02_marchante_pilon.md`](SPEC_02_marchante_pilon.md), `DECISIONS.md` §E.1 |
+| ADR-11 | Per-payer row with an atomic upsert | [`SPEC_02_marchante_pilon.md`](SPEC_02_marchante_pilon.md), `DECISIONS.md` §E.1 |
+| ADR-12 | Snapshot on the payment | [`SPEC_02_marchante_pilon.md`](SPEC_02_marchante_pilon.md), `DECISIONS.md` §E.1 |
+| ADR-13 | A private owner link instead of accounts | [`SPEC_02_marchante_pilon.md`](SPEC_02_marchante_pilon.md), `DECISIONS.md` §E.1 |
+| ADR-14 | The report is text, not a link | [`SPEC_03_marchante_panel.md`](SPEC_03_marchante_panel.md), `DECISIONS.md` §F.1 |
+| ADR-15 | Calendar periods with a same-point comparison | [`SPEC_03_marchante_panel.md`](SPEC_03_marchante_panel.md), `DECISIONS.md` §F.1 |
+| ADR-16 | A customer is a bank account | [`SPEC_03_marchante_panel.md`](SPEC_03_marchante_panel.md), `DECISIONS.md` §F.1 |
+| ADR-17 | No-referrer everywhere | [`SPEC_04_marchante_entrega.md`](SPEC_04_marchante_entrega.md), `DECISIONS.md` §G.1 |
+| ADR-18 | Deletion by unlinking | [`SPEC_04_marchante_entrega.md`](SPEC_04_marchante_entrega.md), `DECISIONS.md` §G.1 |
+| ADR-19 | The demo is a real stall | [`SPEC_04_marchante_entrega.md`](SPEC_04_marchante_entrega.md), `DECISIONS.md` §G.1 |
+| ADR-20 | A pre-generated voice bank | `DECISIONS.md` §H.1 |
+| ADR-21 | Whole-sentence clips and composition | `DECISIONS.md` §H.1 |
+| ADR-22 | Whole-announcement fallback | `DECISIONS.md` §H.1 |
+| ADR-23 | Hashed file names and caching | `DECISIONS.md` §H.1 |
+| ADR-24 | The bank list | `DECISIONS.md` §H.1 |
+| ADR-25 | Recorded payment and pilón sounds, with the old bell as fallback | `DECISIONS.md` §I |
+| ADR-26 | One link per device, soft delete, numbers never reused | `DECISIONS.md` §J.1 |
+| ADR-27 | Access through the devices table, with an immediate stream cut | `DECISIONS.md` §J.1 |
+| ADR-28 | The owner's link can be renewed from `/admin` | `DECISIONS.md` §J.1 |
+| ADR-29 | A web manifest per private page, and an invitation to install | `DECISIONS.md` §J.1 |
+| ADR-30 | A minimal hand-written service worker that caches no data | `DECISIONS.md` §J.1 |
+| ADR-31 | The identity and its usability rules | `DECISIONS.md` §K.1 |
+| ADR-32 | The palette and its contrast | `DECISIONS.md` §K.1 |
+| ADR-33 | The font: Source Sans 3, self-hosted | `DECISIONS.md` §K.1 |
+| ADR-34 | The poster works in black and white | `DECISIONS.md` §K.1 |
+| ADR-35 | Gzip for text responses | `DECISIONS.md` §L |
+| ADR-36 | A fixed, approximate terminal commission | `DECISIONS.md` §M |
+| ADR-37 | The owner logs in; Cajas keep "the link is the key" | `DECISIONS.md` §N |
+| ADR-38 | "no registrado" is said plainly | `DECISIONS.md` §N |
+| ADR-39 | The session | `DECISIONS.md` §N |
+| ADR-40 | Twilio Verify over its REST API, no SDK | `DECISIONS.md` §N |
+| ADR-41 | Stage 9 hardening; the lost phone; two accepted risks | `DECISIONS.md` §N.2 |
+| ADR-42 | Open signup replaces ADR-38's "no registrado" | `DECISIONS.md` §O |
+| ADR-43 | The platform registers each merchant's own bank account, with consent | `DECISIONS.md` §O |
+| ADR-44 | The full CLABE is never stored | `DECISIONS.md` §O |
+| ADR-45 | "legacy" bank status | `DECISIONS.md` §O |
+| ADR-46 | The status is never taken from the webhook payload | `DECISIONS.md` §O |
+| ADR-47 | Stage 10 hardening; four accepted risks | `DECISIONS.md` §O |
+| ADR-48 | Bank compatibility notice, pey refusal messages, and refusals count toward the daily limit | `DECISIONS.md` §O |
+| ADR-49 | Owner navigation: a four-item bar with "Inicio" as the default; /admin as list, detail and form screens (SPEC 11) | `DECISIONS.md` §O |
+| ADR-50 | Amount charges: a second, optional QR per sale, and every payment is recorded | `DECISIONS.md` §P |
+| ADR-51 | "Cancelar" is local; pey has no cancel | `DECISIONS.md` §P |
+| ADR-52 | Generic drawn guides instead of bank screenshots | `DECISIONS.md` §P |
+| ADR-53 | A second stall from the owner's own screens | `DECISIONS.md` §P |
+| ADR-54 | Looser per-phone and per-address code limits, one message per limit, and an admin unblock | `DECISIONS.md` §Q |
 
 ## A. Differences between SPEC 01 §6 and docs.pey.mx
 
